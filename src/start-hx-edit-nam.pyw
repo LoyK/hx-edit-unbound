@@ -656,28 +656,27 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 actions = floor_packs()
                 if actions is not None and actions.live is not None:
                     Thread(target=actions.live.change, daemon=True).start()
+            look_loaded = [None]                         # the preset loaded, as nam_view.js's look round says it
             def preset_round(payload):
                 # Look sync, stage 2 (docs/LIVE_LOOK.md section 11): a preset's own look is a draft until the preset is
-                # saved. The version slots' own detector (nam_view.js noteRound / roundSaveRead) says when HX Edit saved
-                # the preset ("save", key: where it was saved, so Save As keeps it at the new place) or left it unsaved
-                # ("discard": another preset loaded, from HX Edit or the Floor's switches). The live look then puts the
-                # saved look on the card, or back on the Floor's screen.
+                # saved. nam_view.js's look round (noteLookRound / lookSaved, apart from the version slots' round, so
+                # it follows presets whose slots can't be read) says which preset is loaded ("loaded"), when HX Edit
+                # saved it ("save", key: where it was saved, so Save As keeps it at the new place; from: the preset
+                # loaded) or left it unsaved ("discard": another preset loaded, from HX Edit or the Floor's switches).
+                # focus_view.draft_round keeps the draft only for a save of the draft's own preset, as both the save and
+                # look_loaded say; anything else drops it. The live look then puts the saved look on the card, or back
+                # on the Floor's screen.
                 import focus_view
                 settings = nam_catalog.load_settings()
                 draft = focus_view.look_draft(settings)
-                if draft is None:
-                    return
-                kind = payload.get('kind')
-                if kind == 'save' and (payload.get('key') in (None, draft[0]) or payload.get('from') == draft[0]):
-                    changed = focus_view.draft_saved(settings, payload.get('key') or draft[0], payload.get('name'))
-                elif kind in ('save', 'discard'):
-                    changed = {focus_view.DRAFT_KEY: None}
-                else:
+                changed, look_loaded[0] = focus_view.draft_round(settings, payload, look_loaded[0])
+                if not changed:
                     return
                 for key, kept in changed.items():
                     nam_catalog.save_setting(key, kept)
                 trace({'type': 'lookDraft', 'event': 'saved' if focus_view.LOOKS_KEY in changed else 'dropped',
-                       'round': kind, 'key': draft[0], 'to': payload.get('key')})
+                       'round': payload.get('kind'), 'key': draft[0], 'to': payload.get('key') or payload.get('to'),
+                       'from': payload.get('from')})
                 for view in (focus, workbench):
                     if view is not None:
                         view.show_look(nam_catalog.load_settings())

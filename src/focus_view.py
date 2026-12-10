@@ -369,6 +369,32 @@ def draft_saved(settings, key, name=None):
     return {LOOKS_KEY: looks, DRAFT_KEY: None}
 
 
+def draft_round(settings, payload, loaded):
+    """nam_view.js's presetRound (its look round, docs/LIVE_LOOK.md section 11) against the draft -> (the settings.json
+    keys to save, or None: nothing to do; the preset loaded now, as the launcher knows it). loaded: the preset loaded
+    before this message, as the earlier rounds said ("<setlist>:<preset>", or None: not known).
+    - "loaded" / "discard": another preset is loaded; a discard drops the draft. So does any round that says a preset
+      other than the draft's is loaded: the draft never outlives its preset.
+    - "save": the draft is kept, at the place it was saved (Save As: another place), only when the draft's preset was
+      the one loaded, as both the save ("from") and the launcher know it; a save of any other preset drops it, never
+      saving it under the wrong preset."""
+    kind = payload.get('kind') if isinstance(payload, dict) else None
+    if kind not in ('loaded', 'discard', 'save'):
+        return None, loaded
+    now = _preset_key(payload.get('to') if kind == 'discard' else payload.get('key'))
+    after = now or (None if kind == 'discard' else loaded)
+    draft = look_draft(settings)
+    if draft is None:
+        return None, after
+    if kind == 'save':
+        if loaded == draft[0] and payload.get('from') == draft[0]:
+            return draft_saved(settings, now or draft[0], payload.get('name')), after
+        return {DRAFT_KEY: None}, after
+    if kind == 'discard' or (now is not None and now != draft[0]):
+        return {DRAFT_KEY: None}, after
+    return None, after
+
+
 def _kind_scene(assign, kind, scenes):
     """The default background of a kind of block, as the page works it out: the kind's, else "everything else"."""
     chosen = assign['category'].get(kind)

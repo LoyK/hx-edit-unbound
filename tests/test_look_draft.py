@@ -255,24 +255,117 @@ class WiringTests(unittest.TestCase):
         self.nam_view = (ROOT / 'nam_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
 
     def test_the_detector_says_save_and_discard(self):
+        usage = self.nam_view[self.nam_view.index('  function recordPresetUsage() {'):self.nam_view.index('  let lookRound = null;')]
+        # the look round follows every header read, before (and apart from) the slots being readable
+        self.assertLess(usage.index('    noteLookRound(key);'), usage.index('    if (slots !== null) { noteRound(key, slots);'))
         note = self.nam_view[self.nam_view.index('  function noteRound(key, slots) {'):self.nam_view.index('  function roundSaveRead(')]
-        self.assertLess(note.index('if (roundSavedAt > ended.since) return;'),
-                        note.index("send({type: 'presetRound', kind: 'discard', from: ended.key, to: key});"))
+        self.assertNotIn('presetRound', note)
         save = self.nam_view[self.nam_view.index('  function roundSaveRead('):self.nam_view.index('  function runRoundWork(')]
-        self.assertIn("send({type: 'presetRound', kind: 'save', key, name: String(header.name || ''), from: ended ? ended.key : null});", save)
-        self.assertIn("send({type: 'presetRound', kind: 'save', key: null});", save)       # (saved, its place not read)
-        self.assertLess(save.index("kind: 'save', key, name"), save.index('if (!ended || ended.key !== key)'))
+        self.assertIn("    lookSaved(key, String(header.name || ''));", save)
+        self.assertIn("lookSaved(header ? header.setlist + ':' + header.preset : null, header ? String(header.name || '') : '');", save)
+        self.assertLess(save.index("    lookSaved(key, "), save.index('if (!ended || ended.key !== key)'))
 
     def test_the_launcher_keeps_or_drops_the_draft(self):
-        body = self.launcher[self.launcher.index('            def preset_round(payload):'):self.launcher.index('            told_next = [False]')]
-        for piece in ("kind == 'save' and (payload.get('key') in (None, draft[0]) or payload.get('from') == draft[0])",
-                      "focus_view.draft_saved(settings, payload.get('key') or draft[0], payload.get('name'))",
-                      "changed = {focus_view.DRAFT_KEY: None}", 'floor_refresh()', 'floor_live_change()'):
+        body = self.launcher[self.launcher.index('            look_loaded = [None]'):self.launcher.index('            told_next = [False]')]
+        for piece in ("changed, look_loaded[0] = focus_view.draft_round(settings, payload, look_loaded[0])",
+                      "nam_catalog.save_setting(key, kept)", 'floor_refresh()', 'floor_live_change()'):
             self.assertIn(piece, body)
         self.assertIn("if navigation and payload.get('type') == 'presetRound':", self.launcher)
         main = self.launcher[self.launcher.index('def main():'):]
         self.assertLess(main.index("drop_look_draft('start')"), main.index('floor_work = floor_start_work()'))
         self.assertLess(main.index("drop_look_draft('close')"), main.index('apply_floor_look(closing=True)'))
+
+
+def look_round_js(steps):
+    """nam_view.js's look round (noteLookRound / lookSaved) run in Node with HX Edit's side stubbed: steps are
+    ["load", key] (a header read: recordPresetUsage, whether or not the slots can be read), ["saved"] (HX Edit's
+    EditBuffer_PresetSavedToDevice: the save read pending), ["save", key] (its read). -> the presetRound messages."""
+    source = (ROOT / 'nam_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+    piece = source[source.index('  let lookRound = null;'):source.index('  // --- Version slots at save time')]
+    return run_js_source(f"""
+let clock = 1000, roundSavedAt = 0, roundSaveTimer = null; const sent = [];
+Date.now = () => (clock += 10);
+const send = message => sent.push(message);
+{piece}
+for (const [what, key] of {json.dumps(steps)}) {{
+  if (what === 'load') noteLookRound(key);
+  else if (what === 'saved') {{ roundSavedAt = Date.now(); roundSaveTimer = 1; }}
+  else {{ roundSaveTimer = null; lookSaved(key, 'Name'); }}
+}}""", 'sent')
+
+
+class LookRoundTests(unittest.TestCase):
+    """The review of e9fbb4e: a preset whose IR slots can't be read never reached the version slots' round, so leaving
+    it was not a discard, and a later save of another preset said it came "from" the draft's preset: taken for Save As,
+    the draft was saved under the wrong preset. The look round now follows the header alone, and the launcher keeps a
+    draft only for a save of the preset it knows is loaded."""
+
+    LOOK = {'name': 'Clean', 'scene': 'dusk', 'blocks': {}}
+
+    def settings(self):
+        return dict({LOOKS_KEY: {'0:5': SAVED}}, **draft(self.LOOK))
+
+    def run_rounds(self, messages, loaded=None, settings=None):
+        """The launcher's preset_round over messages -> (the settings after, the preset it knows is loaded)."""
+        settings = dict(settings or self.settings())
+        for message in messages:
+            changed, loaded = focus_view.draft_round(settings, message, loaded)
+            settings.update(changed or {})
+        return settings, loaded
+
+    def test_the_round_follows_the_header_alone(self):
+        self.assertEqual(look_round_js([['load', '0:5'], ['load', '0:5'], ['load', '0:6']]),
+                         [{'type': 'presetRound', 'kind': 'loaded', 'key': '0:5'},
+                          {'type': 'presetRound', 'kind': 'discard', 'from': '0:5', 'to': '0:6'}])
+
+    def test_unreadable_slots_then_another_preset_drops_the_draft(self):
+        sent = look_round_js([['load', '0:5'], ['load', '0:6']])     # (0:5's slots unreadable: no version round at all)
+        settings, loaded = self.run_rounds(sent)
+        self.assertIsNone(settings[DRAFT_KEY])
+        self.assertEqual(settings[LOOKS_KEY], {'0:5': SAVED})
+        self.assertEqual(loaded, '0:6')
+
+    def test_unreadable_slots_then_a_save_of_another_preset_saves_the_draft_nowhere(self):
+        sent = look_round_js([['load', '0:5'], ['load', '0:6'], ['saved'], ['save', '0:6']])
+        self.assertEqual(sent[-1], {'type': 'presetRound', 'kind': 'save', 'key': '0:6', 'name': 'Name', 'from': '0:6'})
+        settings, _ = self.run_rounds(sent)
+        self.assertIsNone(settings[DRAFT_KEY])
+        self.assertEqual(settings[LOOKS_KEY], {'0:5': SAVED})
+        # and with the discard lost, a stale "from" (the old detector's) still saves nothing: the launcher knows 0:6 is
+        # the preset loaded
+        stale = [sent[0], {'type': 'presetRound', 'kind': 'loaded', 'key': '0:6'},
+                 {'type': 'presetRound', 'kind': 'save', 'key': '0:6', 'name': 'Other', 'from': '0:5'}]
+        self.assertEqual(focus_view.draft_round(self.settings(), stale[2], '0:6'), ({DRAFT_KEY: None}, '0:6'))
+        settings, _ = self.run_rounds(stale)                           # (the "loaded" of 0:6 alone drops it)
+        self.assertEqual(settings[LOOKS_KEY], {'0:5': SAVED})
+        self.assertIsNone(settings[DRAFT_KEY])
+
+    def test_save_and_save_as_keep_the_draft(self):
+        settings, loaded = self.run_rounds(look_round_js([['load', '0:5'], ['saved'], ['save', '0:5']]))
+        self.assertEqual(settings[LOOKS_KEY], {'0:5': dict(self.LOOK, name='Name')})
+        self.assertIsNone(settings[DRAFT_KEY])
+        # Save As: the header shows the new place before the save is read; the round waits for the save's read
+        sent = look_round_js([['load', '0:5'], ['saved'], ['load', '1:7'], ['save', '1:7'], ['load', '1:7']])
+        self.assertEqual(sent[1:], [{'type': 'presetRound', 'kind': 'save', 'key': '1:7', 'name': 'Name', 'from': '0:5'}])
+        settings, loaded = self.run_rounds(sent)
+        self.assertEqual(settings[LOOKS_KEY], {'0:5': SAVED, '1:7': dict(self.LOOK, name='Name')})
+        self.assertEqual(loaded, '1:7')
+
+    def test_a_save_whose_place_was_not_read(self):
+        settings, _ = self.run_rounds([{'type': 'presetRound', 'kind': 'save', 'key': None, 'from': '0:5'}], loaded='0:5')
+        self.assertEqual(settings[LOOKS_KEY]['0:5']['scene'], 'dusk')
+        settings, _ = self.run_rounds([{'type': 'presetRound', 'kind': 'save', 'key': None, 'from': '0:5'}], loaded=None)
+        self.assertEqual(settings[LOOKS_KEY], {'0:5': SAVED})          # (the loaded preset not known: dropped)
+
+    def test_saved_then_left_is_no_discard(self):
+        sent = look_round_js([['load', '0:5'], ['saved'], ['save', '0:5'], ['load', '0:6']])
+        self.assertEqual(sent[-1], {'type': 'presetRound', 'kind': 'discard', 'from': '0:5', 'to': '0:6'})
+        self.assertEqual(look_round_js([['load', '0:5'], ['saved'], ['load', '0:6']])[1:], [])
+
+    def test_no_draft_nothing_to_save(self):
+        self.assertEqual(focus_view.draft_round({LOOKS_KEY: {}}, {'kind': 'loaded', 'key': '0:6'}, None), (None, '0:6'))
+        self.assertEqual(focus_view.draft_round(self.settings(), {'kind': 'loaded', 'key': '0:5'}, None), (None, '0:5'))
+        self.assertEqual(focus_view.draft_round(self.settings(), {'kind': 'other'}, '0:5'), (None, '0:5'))
 
 
 if __name__ == '__main__':

@@ -399,9 +399,13 @@ Nick's rule (December 10: "Yes, wait for Save"):
   - `stored_scenes`, `store_contents` and everything that writes the card (the close's look, Apply now, a send) read `presetLooks` alone.
   - A change back to the saved look leaves no draft.
   - A default change with a draft open changes `presetLooks` as before, and the draft follows the default the same way (`tidy_looks`).
-- **Save and discard:** the version slots' own detector in `nam_view.js` sends `{"type": "presetRound"}`, and the launcher's `preset_round` acts on it.
-  - `roundSaveRead` sends `kind: "save"` with `key` (where it was saved) and `name`. The draft is moved into `presetLooks` under that key (`draft_saved`). After Save As that is the new place, and the preset left behind keeps its own saved look. A save whose place couldn't be read sends `key: null`, and the draft is kept under its own key.
-  - `noteRound` sends `kind: "discard"` when another preset loads without a save since the round began. That covers a preset change in HX Edit or from the Floor's own switches. The draft is dropped.
+- **Save and discard:** `nam_view.js` keeps a look round of its own (`noteLookRound`, `lookSaved`) beside the version slots' round, and sends `{"type": "presetRound"}`. The launcher's `preset_round` hands each message to `focus_view.draft_round`, which decides.
+  - The look round follows every read of the loaded preset's header, whether or not its IR slots can be read. A preset whose slots can't be read still ends its round when another loads.
+  - `kind: "loaded"` says which preset is loaded. The launcher keeps it (`look_loaded`).
+  - `kind: "discard"` is sent when another preset loads without a save since the round began. That covers a preset change in HX Edit or from the Floor's own switches. The draft is dropped.
+  - `kind: "save"` is sent once HX Edit's save is read, with `key` (where it was saved, from the header alone), `name` and `from` (the preset that was loaded). While a save is being read, the round waits for it: after Save As the header shows the new place before the save is read, and `from` must still be the preset saved.
+  - The draft is kept only when the save's `from` and the launcher's `look_loaded` are both the draft's preset. It moves into `presetLooks` under `key` (`draft_saved`). After Save As that is the new place, and the preset left behind keeps its own saved look. A save whose place couldn't be read (`key: null`) keeps it under its own key.
+  - Anything else drops the draft: a save of another preset, or a round that says another preset is loaded. A draft is never saved under a preset it wasn't made on. (Review of e9fbb4e: with the old detector, a preset whose slots couldn't be read never ended its round, and a later save of another preset said it came "from" the draft's preset.)
   - Then the panes get the looks again, Art packs its state, and the live look its change: the saved look on the card, or back on the screen.
 - **Close and start:** HX Edit closing with a draft is a discard (`drop_look_draft('close')`). A draft left by a crash is dropped at the next start (`drop_look_draft('start')`), so it is never taken for saved.
   - While the live look has a draft on the Floor's screen, `floor-look-draft.json` says so (`floor_send.note_draft`). The close's look over USB (`apply_look`) then runs even with nothing to save. It writes the saved look's RAM bytes, so the screen goes back.
@@ -421,7 +425,6 @@ Nick's rule (December 10: "Yes, wait for Save"):
 **What the detector doesn't see:**
 - **Loading the same preset again** to drop its changes: the round only ends when another preset loads, so the draft stays until then.
 - **A save made on the Floor itself, and importing or pasting over the loaded preset:** these were not checked against HX Edit's events. If HX Edit reports them the way it reports its own save or a load, they are covered; if not, the draft stays until the next preset change, which drops it. This needs a live check.
-- **A preset whose IR slots can't be read** (`presetIrSlots` returns null): `noteRound` isn't called for it, so a discard from it isn't seen.
 
 **The firmware** (`m4/focus_emmc.s`): Focus View reads the store header into `HDR` and the scene table into `STB` once, on its first call after the Floor starts (`fe_state` / `fe_sbstate`: 0 → 1 or 2, never reset while it runs). Nothing reloads them while HX Edit runs, so a draft stays on the screen until a save, a discard or a restart.
 - A restart reads the card, so the screen then shows the saved look and the draft is gone from it. The worker notices only when it reads the Floor again: at its next save (`stale`), or when HX Edit asks it to after a reconnect (`forget`). Even then the draft isn't put back until it changes again, and HX Edit and the chip may say "On your Floor" while the screen shows the saved look. This is a known gap, the same as stage 1's after a restart.

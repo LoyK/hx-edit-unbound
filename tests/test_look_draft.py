@@ -1,0 +1,279 @@
+"""Look sync, stage 2 (docs/LIVE_LOOK.md section 11): a preset's own look is a draft until the preset is saved.
+
+The settings' shape (focus_view.DRAFT_KEY beside presetLooks), the change made on the draft (draft_change), Save preset
+and a discard (draft_saved, the launcher's preset_round from the version slots' own detector), the live look's two looks
+(floor_live: the look shown to RAM, the saved one to the card), the close putting the saved look back on the Floor's
+screen (floor_send.note_draft, apply_look), and the words (floor_packs.js tabNote, the draft chip). Floor tools older than
+the two looks keep stage 1. No HX Edit, no Floor."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1] / 'src'
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import floor_live  # noqa: E402
+import floor_send  # noqa: E402
+import focus_view  # noqa: E402
+from focus_view import DRAFT_KEY, LOOKS_KEY  # noqa: E402
+import test_floor_live as live_tests  # noqa: E402  (as modules: their classes are not collected here again)
+import test_workbench_floor_send as packs_tests  # noqa: E402
+from test_floor_send import FakeLibrary, FakeMemory  # noqa: E402
+from test_workbench_floor_send import run_js_source  # noqa: E402
+
+SCENES = {'studio': {}, 'dusk': {}, 'aurora': {}}
+MODELS = {'HD2_DelayTest': {'key': 'delay'}}
+PRESET = {'setlist': 0, 'number': 5, 'name': 'Clean'}
+SAVED = {'name': 'Clean', 'scene': 'studio', 'blocks': {}}
+
+
+def change(**more):
+    return dict({'scope': 'preset', 'preset': {'setlist': 0, 'number': 5}}, **more)
+
+
+def draft(look, key='0:5'):
+    return {DRAFT_KEY: {'key': key, 'look': look}}
+
+
+class DraftSettingsTests(unittest.TestCase):
+    def test_settings_from_before_have_no_draft(self):
+        for settings in ({}, {DRAFT_KEY: None}, {DRAFT_KEY: 'x'}, {DRAFT_KEY: {'key': '40:5', 'look': None}},
+                         {DRAFT_KEY: {'key': '0:5', 'look': 'dusk'}}):
+            with self.subTest(settings=settings):
+                self.assertIsNone(focus_view.look_draft(settings))
+        old = {LOOKS_KEY: {'0:5': SAVED}}
+        self.assertEqual(focus_view.shown_looks(old), focus_view.preset_looks(old))
+
+    def test_the_draft_is_shown_and_not_saved(self):
+        settings = dict({LOOKS_KEY: {'0:5': SAVED, '0:6': dict(SAVED, scene='aurora')}},
+                        **draft({'name': 'Clean', 'scene': 'dusk', 'blocks': {}}))
+        self.assertEqual(focus_view.preset_looks(settings)['0:5']['scene'], 'studio')
+        self.assertEqual(focus_view.shown_looks(settings)['0:5']['scene'], 'dusk')
+        self.assertEqual(focus_view.look_view(settings)['presets']['0:5']['scene'], 'dusk')       # (the panes show it)
+        self.assertEqual(floor_send.stored_scenes(settings), {'5': 'studio', '6': 'aurora'})       # (the card)
+        self.assertEqual(floor_send.stored_scenes(settings, shown=True), {'5': 'dusk', '6': 'aurora'})
+        taken_off = dict(settings, **draft(None))                                                   # (the look taken off)
+        self.assertNotIn('0:5', focus_view.shown_looks(taken_off))
+        self.assertEqual(floor_send.stored_scenes(taken_off, shown=True), {'6': 'aurora'})
+
+    def test_a_preset_or_block_change_is_a_draft(self):
+        settings = {LOOKS_KEY: {'0:5': SAVED}}
+        keys = focus_view.draft_change(settings, change(scene='dusk'), PRESET, SCENES, {}, MODELS)
+        self.assertEqual(keys, draft({'name': 'Clean', 'scene': 'dusk', 'blocks': {}}))
+        settings.update(keys)
+        keys = focus_view.draft_change(settings, change(scope='block', key='HD2_DelayTest', scene='aurora'), PRESET, SCENES,
+                                       {}, MODELS)
+        self.assertEqual(keys, draft({'name': 'Clean', 'scene': 'dusk', 'blocks': {'HD2_DelayTest': {'scene': 'aurora'}}}))
+        self.assertEqual(focus_view.preset_looks(dict(settings, **keys)), {'0:5': SAVED}, 'presetLooks as saved')
+        settings.update(keys)
+        # back to the saved look: no draft left
+        settings.update(focus_view.draft_change(settings, change(scope='block', key='HD2_DelayTest', scene=None), PRESET,
+                                                SCENES, {}, MODELS))
+        self.assertEqual(focus_view.draft_change(settings, change(scene='studio'), PRESET, SCENES, {}, MODELS), {DRAFT_KEY: None})
+        # taking the preset's look off is a draft too
+        self.assertEqual(focus_view.draft_change({LOOKS_KEY: {'0:5': SAVED}}, change(clear=True), PRESET, SCENES, {}, MODELS),
+                         draft(None))
+
+    def test_a_default_change_with_a_draft_open_changes_the_saved_looks_only(self):
+        settings = dict({LOOKS_KEY: {'0:5': SAVED}}, **draft({'name': 'Clean', 'scene': 'dusk', 'blocks': {}}))
+        keys = focus_view.draft_change(settings, {'scope': 'default', 'category': 'default', 'scene': 'aurora'}, PRESET,
+                                       SCENES, {}, MODELS)
+        self.assertEqual(keys['floorLook']['assign']['default'], 'aurora')
+        self.assertEqual(keys.get(DRAFT_KEY), draft({'name': 'Clean', 'scene': 'dusk', 'blocks': {}})[DRAFT_KEY])
+        self.assertEqual(focus_view.preset_looks(dict(settings, **keys))['0:5']['scene'], 'studio')
+
+    def test_save_preset_keeps_the_draft_where_the_preset_was_saved(self):
+        settings = dict({LOOKS_KEY: {'0:5': SAVED}}, **draft({'name': 'Clean', 'scene': 'dusk', 'blocks': {}}))
+        self.assertEqual(focus_view.draft_saved(settings, '0:5', 'Clean'),
+                         {LOOKS_KEY: {'0:5': {'name': 'Clean', 'scene': 'dusk', 'blocks': {}}}, DRAFT_KEY: None})
+        # Save As: kept under the new place and name; the preset left as it was keeps its own saved look
+        self.assertEqual(focus_view.draft_saved(settings, '1:7', 'Clean 2')[LOOKS_KEY],
+                         {'0:5': SAVED, '1:7': {'name': 'Clean 2', 'scene': 'dusk', 'blocks': {}}})
+        self.assertEqual(focus_view.draft_saved(dict(settings, **draft(None)), '0:5', 'Clean'), {LOOKS_KEY: {}, DRAFT_KEY: None})
+        self.assertEqual(focus_view.draft_saved({LOOKS_KEY: {}}, '0:5'), {})
+
+    def test_drafts_need_floor_tools_that_take_two_looks(self):
+        with mock.patch.object(floor_send, 'tools_root', return_value=Path('tools')):
+            with mock.patch.object(floor_send, 'tools_contract', return_value=5):
+                self.assertFalse(floor_send.drafts_on({}))
+            with mock.patch.object(floor_send, 'tools_contract', return_value=6):
+                self.assertTrue(floor_send.drafts_on({}))
+        with mock.patch.object(floor_send, 'tools_root', return_value=None):
+            self.assertTrue(floor_send.drafts_on({}))
+
+
+class DraftLiveTests(unittest.TestCase):
+    """The live look with a draft: two looks, the one shown to RAM and the saved one to the card."""
+
+    setUp = live_tests.LiveTests.setUp
+    popen = live_tests.LiveTests.popen
+    answer = live_tests.LiveTests.answer
+    applied = live_tests.LiveTests.applied
+    hash_of = live_tests.LiveTests.hash_of
+
+    def live(self, settings, contract=6):
+        for patch in (mock.patch.object(floor_send, 'tools_root', return_value=self.folder),
+                      mock.patch.object(floor_send, 'tools_contract', return_value=contract)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.settings = settings
+        live = floor_live.LiveLook(self.library, FakeMemory, settings=settings, popen=self.popen,
+                                   on_change=self.changes.release)
+        self.addCleanup(lambda: [w.end() for w in self.workers if w.code is None])
+        live.start()
+        self.answer(live, event='state', ram='live', icons_ram='live')
+        return live
+
+    def asks(self):
+        return [a for a in self.workers[-1].asks if a['do'] == 'look']
+
+    def test_a_draft_goes_as_two_looks_and_the_saved_one_is_marked(self):
+        self.store = {'backgrounds': {'assign': {'default': 'dusk', 'stored': {}}}}
+        live = self.live(dict({'linkBridge': True}, **draft({'name': 'Clean', 'scene': 'dusk', 'blocks': {}})))
+        self.assertTrue(live.change())
+        ask = self.asks()[-1]
+        saved = self.hash_of(self.store)
+        shown = dict(self.store, backgrounds={'assign': {'default': 'dusk', 'stored': {'5': 'dusk'}}})
+        self.assertEqual(ask['look'], f'{saved}-{self.hash_of(shown)}')
+        read = lambda key: json.loads(Path(ask[key]).read_text(encoding='utf-8'))['backgrounds']['assign']['stored']
+        self.assertEqual((read('input'), read('saved')), ({'5': 'dusk'}, {}))
+        self.answer(live, event='live', look=ask['look'], ram='live', saving=False, draft=True, missing_captures=[])
+        self.assertEqual(self.applied()['look'], saved, 'the card holds the saved look')
+        self.assertTrue(floor_send.draft_on_floor(self.folder) and live.view()['draft'])
+        self.assertTrue(live.change())
+        self.assertEqual(len(self.asks()), 1, 'the same draft again: nothing to send')
+        # discarded: the saved look goes back to the screen (its name alone, no second file)
+        live.settings = {'linkBridge': True}
+        self.assertTrue(live.change())
+        back = self.asks()[-1]
+        self.assertEqual((back['look'], 'saved' in back), (saved, False))
+        self.answer(live, event='live', look=saved, ram='live', saving=False, draft=False, missing_captures=[])
+        self.assertFalse(floor_send.draft_on_floor(self.folder) or live.view()['draft'])
+
+    def test_older_floor_tools_get_one_look(self):
+        self.store = {'backgrounds': {'assign': {'default': 'dusk', 'stored': {}}}}
+        live = self.live(dict({'linkBridge': True}, **draft({'name': 'Clean', 'scene': 'dusk', 'blocks': {}})), contract=5)
+        self.assertTrue(live.change())
+        ask = self.asks()[-1]
+        self.assertEqual((ask['look'], 'saved' in ask), (self.hash_of(self.store), False))
+
+
+class CloseTests(unittest.TestCase):
+    """A draft the live look put on the Floor's screen: the close's look puts the saved one back, nothing to save."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.library = FakeLibrary(self.folder)
+        (self.folder / floor_send.SENT_FILE).write_text(json.dumps({'scenes': ['studio']}), encoding='utf-8')
+        store = {'backgrounds': {'assign': {'default': 'dusk', 'stored': {}}}}
+        for name, value in (('readiness', (True, [])), ('store_contents', store), ('first_look', False),
+                            ('floor_state', {'pending': False}), ('run_tool', {'event': 'look', 'ram': 'live'})):
+            patch = mock.patch.object(floor_send, name, return_value=value)
+            started = patch.start()
+            if name == 'run_tool':
+                self.tool = started
+            self.addCleanup(patch.stop)
+
+    def test_nothing_to_do_without_a_draft_on_the_floor(self):
+        self.assertIsNone(floor_send.apply_look(self.library, FakeMemory(), {}))
+        self.tool.assert_not_called()
+
+    def test_a_draft_on_the_floor_is_put_back(self):
+        floor_send.note_draft(self.folder, 'abc-def')
+        event = floor_send.apply_look(self.library, FakeMemory(), {})
+        self.assertEqual(event['event'], 'look')
+        self.tool.assert_called_once()
+        self.assertFalse(floor_send.draft_on_floor(self.folder))
+
+
+class DraftPacksStateTests(unittest.TestCase):
+    setUp = packs_tests.PacksStateTests.setUp
+    state = packs_tests.PacksStateTests.state
+    read = packs_tests.PacksStateTests.read
+    floor_has = packs_tests.PacksStateTests.floor_has
+    sent = packs_tests.PacksStateTests.sent
+
+    def in_step(self, settings):
+        self.sent(settings)
+        self.floor_has(settings)
+        floor_send.mark_applied(self.store, self.folder)            # (the saved look is the Floor's)
+        return self.state(settings)
+
+    def test_the_chip_says_a_draft_waits_instead_of_up_to_date(self):
+        open_draft = draft({'name': 'Clean', 'scene': 'dusk', 'blocks': {}})
+        self.assertEqual(self.in_step({})['chip']['key'], 'in-step')
+        with mock.patch.object(floor_send, 'tools_contract', return_value=floor_send.DRAFTS_CONTRACT):
+            self.assertEqual(self.in_step({})['chip']['key'], 'in-step')
+            state = self.in_step(open_draft)
+            self.assertEqual((state['drafts'], state['draft']), (True, True))
+            self.assertEqual(state['chip'], {'key': 'draft', 'tone': 'ok', 'shown': False})
+            # (the live look put it on the Floor's screen)
+            live = {'phase': 'ready', 'ram': 'live', 'draft': True, 'saving': False, 'missing': [], 'scenes': []}
+            shown = floor_send.packs_state(self.library, FakeMemory(), open_draft, None, 1000, live=live)
+            self.assertEqual(shown['chip'], {'key': 'draft', 'tone': 'ok', 'shown': True})
+        # older Floor tools: stage 1, no draft
+        state = self.in_step(open_draft)
+        self.assertEqual((state['drafts'], state['draft'], state['chip']['key']), (False, False, 'in-step'))
+
+
+class WordsTests(unittest.TestCase):
+    def source(self):
+        return packs_tests.PacksTests.DOC + (ROOT / 'floor_packs.js').read_text(encoding='utf-8') + packs_tests.PacksTests.HELP
+
+    def test_each_tab_with_and_without_a_draft(self):
+        cases = [['preset', {'drafts': True, 'draft': True, 'live': True}], ['preset', {'drafts': True, 'draft': False, 'live': True}],
+                 ['preset', {'drafts': True, 'draft': True, 'live': False}], ['preset', {'drafts': True, 'draft': False}],
+                 ['block', {'drafts': True, 'draft': True}], ['block', {'drafts': True}],
+                 ['preset', {'live': True}], ['block', {'live': True}], ['defaults', {'drafts': True, 'draft': True, 'live': True}],
+                 ['defaults', {'drafts': True, 'draft': True}]]
+        notes = run_js_source(self.source(), f'{json.dumps(cases)}.map(([t, s]) => P.tabNote(t, s))')
+        self.assertEqual(notes, ['On your Floor now. Save the preset to keep it.', 'Saved with the preset.',
+                                 'Save the preset to keep it. On your Floor when HX Edit closes.', 'Saved with the preset.',
+                                 'Only in HX Edit for now. Save the preset to keep it.', 'Only in HX Edit for now. Saved with the preset.',
+                                 # (older Floor tools: stage 1's words)
+                                 'On your Floor at once. It stays there even if you don’t save the preset.',
+                                 'Only in HX Edit for now. Your Floor shows the preset’s look or the default.',
+                                 'On your Floor at once.', 'On your Floor when HX Edit closes.'])
+
+    def test_the_draft_chip(self):
+        words = run_js_source(self.source(), "[true, false].map(shown => P.chipView({chip: {key: 'draft', tone: 'ok', shown}}))")
+        self.assertEqual([(w['lead'], w['rest'], w['tone']) for w in words],
+                         [('On your Floor', ' · save the preset to keep it', 'ok'),
+                          ('Only in HX Edit', ' · save the preset to keep it', 'ok')])
+
+
+class WiringTests(unittest.TestCase):
+    """The launcher and the version slots' detector (source text: they need HX Edit to run)."""
+
+    def setUp(self):
+        self.launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8').replace('\r\n', '\n')
+        self.nam_view = (ROOT / 'nam_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+
+    def test_the_detector_says_save_and_discard(self):
+        note = self.nam_view[self.nam_view.index('  function noteRound(key, slots) {'):self.nam_view.index('  function roundSaveRead(')]
+        self.assertLess(note.index('if (roundSavedAt > ended.since) return;'),
+                        note.index("send({type: 'presetRound', kind: 'discard', from: ended.key, to: key});"))
+        save = self.nam_view[self.nam_view.index('  function roundSaveRead('):self.nam_view.index('  function runRoundWork(')]
+        self.assertIn("send({type: 'presetRound', kind: 'save', key, name: String(header.name || ''), from: ended ? ended.key : null});", save)
+        self.assertIn("send({type: 'presetRound', kind: 'save', key: null});", save)       # (saved, its place not read)
+        self.assertLess(save.index("kind: 'save', key, name"), save.index('if (!ended || ended.key !== key)'))
+
+    def test_the_launcher_keeps_or_drops_the_draft(self):
+        body = self.launcher[self.launcher.index('            def preset_round(payload):'):self.launcher.index('            told_next = [False]')]
+        for piece in ("kind == 'save' and (payload.get('key') in (None, draft[0]) or payload.get('from') == draft[0])",
+                      "focus_view.draft_saved(settings, payload.get('key') or draft[0], payload.get('name'))",
+                      "changed = {focus_view.DRAFT_KEY: None}", 'floor_refresh()', 'floor_live_change()'):
+            self.assertIn(piece, body)
+        self.assertIn("if navigation and payload.get('type') == 'presetRound':", self.launcher)
+        main = self.launcher[self.launcher.index('def main():'):]
+        self.assertLess(main.index("drop_look_draft('start')"), main.index('floor_work = floor_start_work()'))
+        self.assertLess(main.index("drop_look_draft('close')"), main.index('apply_floor_look(closing=True)'))
+
+
+if __name__ == '__main__':
+    unittest.main()

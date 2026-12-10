@@ -1857,6 +1857,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     versionRound = {key, saved: [...slots], filled: new Map(), since: Date.now()};
     if (!ended) return;
     if (roundSavedAt > ended.since) return;                           // saved, then left: settled by the save
+    // (look sync: the preset's look not saved yet goes with the preset left unsaved; the launcher's preset_round)
+    send({type: 'presetRound', kind: 'discard', from: ended.key, to: key});
     restoreSaved(ended);
     if (ended.filled.size) roundWork = {kind: 'discard', saved: ended.saved, filled: [...ended.filled], now: [...slots],
                                         until: Date.now() + 20000, next: 0, asked: false};
@@ -1868,11 +1870,14 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     try { header = currentPresetHeader(); preset = readCurrentPreset(true); } catch (_) { preset = null; }
     if (!header || !(preset?.slots instanceof Set)) {
       if (tries < 6) roundSaveTimer = setTimeout(() => roundSaveRead(tries + 1), 500);
-      else send({type: 'versionRound', stage: 'save-unread'});
+      else { send({type: 'versionRound', stage: 'save-unread'}); send({type: 'presetRound', kind: 'save', key: null}); }
       return;
     }
     const key = header.setlist + ':' + header.preset, slots = [...preset.slots].filter(slot => slot >= 1 && slot <= 127).sort((a, b) => a - b);
     const ended = versionRound;
+    // (look sync: the preset's look not saved yet is kept with the preset saved, at the place it was saved; the
+    // launcher's preset_round)
+    send({type: 'presetRound', kind: 'save', key, name: String(header.name || ''), from: ended ? ended.key : null});
     versionRound = {key, saved: slots, live: slots, filled: new Map(), since: Date.now()};
     const entry = presetUses.get(key);
     if (entry && JSON.stringify(entry.slots) !== JSON.stringify(slots)) {

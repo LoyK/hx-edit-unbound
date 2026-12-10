@@ -259,22 +259,114 @@ def _choice(value):
     return kept
 
 
+def _preset_key(key):
+    """"<setlist>:<preset>" as kept, or None for anything else."""
+    where = PRESET_KEY.fullmatch(key) if isinstance(key, str) else None
+    if not where or int(where[1]) > 31 or int(where[2]) > 127:
+        return None
+    return f'{int(where[1])}:{int(where[2])}'
+
+
+def _look_entry(value):
+    """One preset's look as it is kept ({name, scene?, blocks}), or None when it is malformed or says nothing."""
+    if not isinstance(value, dict):
+        return None
+    blocks = value.get('blocks') if isinstance(value.get('blocks'), dict) else {}
+    entry = {'name': str(value.get('name') or '')[:32],
+             'blocks': {block: _choice(choice) for block, choice in blocks.items() if _block_key(block) and _choice(choice)}}
+    if isinstance(value.get('scene'), str) and SCENE_ID.fullmatch(value['scene']):
+        entry['scene'] = value['scene']
+    return entry if 'scene' in entry or entry['blocks'] else None
+
+
 def preset_looks(settings=None):
-    """The looks chosen for presets, as settings.json keeps them; anything malformed is left out."""
+    """The looks saved with presets, as settings.json keeps them (presetLooks); anything malformed is left out. A look
+    not saved yet (the draft) is not one of them: shown_looks."""
     stored = (settings or {}).get(LOOKS_KEY)
     looks = {}
     for key, value in stored.items() if isinstance(stored, dict) else ():
-        where = PRESET_KEY.fullmatch(key) if isinstance(key, str) else None
-        if not where or int(where[1]) > 31 or int(where[2]) > 127 or not isinstance(value, dict):
-            continue
-        blocks = value.get('blocks') if isinstance(value.get('blocks'), dict) else {}
-        entry = {'name': str(value.get('name') or '')[:32],
-                 'blocks': {block: _choice(choice) for block, choice in blocks.items() if _block_key(block) and _choice(choice)}}
-        if isinstance(value.get('scene'), str) and SCENE_ID.fullmatch(value['scene']):
-            entry['scene'] = value['scene']
-        if 'scene' in entry or entry['blocks']:
-            looks[f'{int(where[1])}:{int(where[2])}'] = entry
+        key, entry = _preset_key(key), _look_entry(value)
+        if key and entry:
+            looks[key] = entry
     return looks
+
+
+# ---- look sync, stage 2: a preset's own look is a draft until the preset is saved (docs/LIVE_LOOK.md section 11) ------
+# settings.json "presetLookDraft": {"key": "<setlist>:<preset>", "look": the whole presetLooks entry as changed and not
+#   saved yet, or null (the preset's own look taken off)}; null or missing: none. One at a time: only the loaded preset's
+#   look can be changed, and loading another preset without saving it drops it. HX Edit shows it (shown_looks) and the
+#   live look puts it on the Floor's screen; the card, the close's look and Apply now use presetLooks alone. Save preset
+#   moves it into presetLooks (draft_saved); a discard, the close and the next start drop it.
+DRAFT_KEY = 'presetLookDraft'
+
+
+def look_draft(settings=None):
+    """(key, the draft's look or None) of the draft kept, or None with none."""
+    found = (settings or {}).get(DRAFT_KEY)
+    if not isinstance(found, dict):
+        return None
+    key = _preset_key(found.get('key'))
+    if key is None or ('look' in found and found['look'] is not None and not isinstance(found['look'], dict)):
+        return None
+    return key, _look_entry(found.get('look'))
+
+
+def shown_looks(settings=None):
+    """The looks HX Edit shows: the saved ones with the draft over its preset's."""
+    looks = preset_looks(settings)
+    draft = look_draft(settings)
+    if draft is not None:
+        key, entry = draft
+        if entry is None:
+            looks.pop(key, None)
+        else:
+            looks[key] = entry
+    return looks
+
+
+def _draft(key, entry, saved, assign, scenes, models):
+    """The draft to keep: None when it is the saved look again (nothing waits for Save preset)."""
+    tidy = lambda e: (tidy_looks({key: json.loads(json.dumps(e))}, assign, scenes, models).get(key) if e else None)
+    return None if tidy(entry) == tidy(saved) else {'key': key, 'look': entry}
+
+
+def draft_change(settings, change, preset, scenes, pictures, models):
+    """look_change with the draft (the settings.json keys to save, {} when refused): a preset's or a block's change is
+    made on what HX Edit shows and kept as the draft; a default changes the saved looks as before, and the draft follows
+    it the same way (tidy_looks)."""
+    settings = settings if isinstance(settings, dict) else {}
+    draft = look_draft(settings)
+    if isinstance(change, dict) and change.get('scope') == 'default':
+        keys = look_change(settings, change, preset, scenes, pictures, models)
+        if keys and draft is not None and draft[1] is not None:
+            key, entry = draft
+            after = {**settings, **keys}
+            moved = tidy_looks(tidy_looks({key: json.loads(json.dumps(entry))}, assignment(settings), scenes, models),
+                               assignment(after), scenes, models).get(key)
+            keys[DRAFT_KEY] = _draft(key, moved, preset_looks(after).get(key), assignment(after), scenes, models)
+        return keys
+    keys = look_change(dict(settings, **{LOOKS_KEY: shown_looks(settings)}), change, preset, scenes, pictures, models)
+    if LOOKS_KEY not in keys:
+        return {}
+    key = f"{preset['setlist']}:{preset['number']}"
+    return {DRAFT_KEY: _draft(key, keys[LOOKS_KEY].get(key), preset_looks(settings).get(key), assignment(settings),
+                              scenes, models)}
+
+
+def draft_saved(settings, key, name=None):
+    """Save preset: the draft is kept with the preset saved (key: where it was saved, which Save As makes another
+    place; name: its name there). -> the settings.json keys to save ({}: no draft)."""
+    draft = look_draft(settings)
+    key = _preset_key(key)
+    if draft is None or key is None:
+        return {}
+    looks = preset_looks(settings)
+    entry = draft[1]
+    if entry is None:
+        looks.pop(key, None)
+    else:
+        looks[key] = dict(entry, name=str(name)[:32] if isinstance(name, str) and name else entry['name'])
+    return {LOOKS_KEY: looks, DRAFT_KEY: None}
 
 
 def _kind_scene(assign, kind, scenes):
@@ -337,7 +429,7 @@ def look_view(settings=None):
     return {'assign': assignment(settings),
             'factory': {'default': floor_store.DEFAULT_ASSIGN['default'], 'category': dict(floor_store.DEFAULT_ASSIGN['category'])},
             'categories': [[key, label] for key, label in floor_store.CATEGORY_LABELS.items()],
-            'presets': preset_looks(settings)}
+            'presets': shown_looks(settings)}         # (a preset's look not saved yet included: HX Edit shows it)
 
 
 def look_change(settings, change, preset, scenes, pictures, models):
@@ -691,10 +783,13 @@ class FocusView:
 
     def changed_look(self, value, settings=None):
         """The page's Change look request as the settings.json keys to save ({}: refused): look_change, for the preset
-        HX Edit has loaded and with only the scenes, pictures and models this editor has."""
+        HX Edit has loaded and with only the scenes, pictures and models this editor has. With the Floor tools of look
+        sync (floor_send.drafts_on) a preset's own look is a draft until the preset is saved (draft_change)."""
+        import floor_send
         state = self.state if isinstance(self.state, dict) else {}
         found = self.catalog()
-        return look_change(settings, value, state.get('preset'), found['scenes'], found['pictures'], found['models'])
+        change = draft_change if floor_send.drafts_on(settings) else look_change
+        return change(settings, value, state.get('preset'), found['scenes'], found['pictures'], found['models'])
 
     def notice(self, text):
         """A line for the page to show for a moment (something asked for in the pane did not happen)."""

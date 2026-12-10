@@ -513,6 +513,10 @@
       }
       case 'needs-send': if ((c.scenes || []).length) return {tone: 'wait', lead: '', rest: (c.scenes.length === 1 ? 'This background isn’t' : 'These backgrounds aren’t') + ' on your Floor yet · nothing changed there', actions: [{do: 'packs', label: 'Update your Floor', ghost: true}]};
         return {tone: 'wait', lead: '', rest: ((c.slots || []).length ? (c.slots.length === 1 ? 'Slot ' + c.slots[0] + '’s picture' : plural(c.slots.length, 'capture') + '’ pictures') : 'A capture picture') + ' not on the Floor yet', actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
+      // (look sync, stage 2: the loaded preset's look is not saved yet; "Floor up to date" would hide it, and changing only
+      // a look doesn't mark the preset changed in HX Edit. shown: the live look put it on the Floor's screen)
+      case 'draft': return c.shown ? {tone: 'ok', lead: 'On your Floor', rest: ' · save the preset to keep it'}
+        : {tone: 'ok', lead: 'Only in HX Edit', rest: ' · save the preset to keep it'};
       case 'not-connected': return {tone: 'off', lead: '', rest: 'Floor not connected'};
       case 'unsupported': return {tone: 'off', lead: '', rest: 'Floor firmware without Art packs'};
       case 'never-read': return {tone: 'off', lead: '', rest: 'Floor not read yet'};
@@ -524,13 +528,20 @@
   }
   const tabDot = s => !!(s && s.chip && ['behind', 'stopped'].includes(s.chip.key));
   // What a Change look tab changes on the Floor (Focus Mode, the Workbench): true with the live look on (s.live, the
-  // change goes at once: docs/LIVE_LOOK.md) and off (the look goes when HX Edit closes). A preset's background is in the
-  // Floor's scene table, so it goes with the look and is kept on the Floor at once, not at Save preset (look sync stage 2
-  // changes that); one block's own look has no place on the Floor yet.
+  // change goes at once: docs/LIVE_LOOK.md) and off (the look goes when HX Edit closes). The defaults are the Floor's
+  // own and are kept at once. A preset's own look (its background, and its blocks' looks, which have no place on the
+  // Floor yet) belongs to the preset: with the Floor tools of look sync (s.drafts) it is kept only when the preset is
+  // saved, and s.draft says one waits. Older tools: stage 1, the preset's background is kept on the Floor at once.
   function tabNote(scope, s) {
     const when = s && s.live ? 'On your Floor at once.' : 'On your Floor when HX Edit closes.';
-    if (scope === 'block') return 'Only in HX Edit for now. Your Floor shows the preset’s look or the default.';
-    if (scope === 'preset') return when + ' It stays there even if you don’t save the preset.';
+    const drafts = !!(s && s.drafts), draft = !!(s && s.draft);
+    if (scope === 'block') return drafts ? 'Only in HX Edit for now. ' + (draft ? 'Save the preset to keep it.' : 'Saved with the preset.')
+      : 'Only in HX Edit for now. Your Floor shows the preset’s look or the default.';
+    if (scope === 'preset') {
+      if (!drafts) return when + ' It stays there even if you don’t save the preset.';
+      if (!draft) return 'Saved with the preset.';
+      return s.live ? 'On your Floor now. Save the preset to keep it.' : 'Save the preset to keep it. On your Floor when HX Edit closes.';
+    }
     if (scope === 'defaults') return when;
     return '';
   }

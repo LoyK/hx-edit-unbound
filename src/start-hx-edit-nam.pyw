@@ -656,6 +656,33 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 actions = floor_packs()
                 if actions is not None and actions.live is not None:
                     Thread(target=actions.live.change, daemon=True).start()
+            def preset_round(payload):
+                # Look sync, stage 2 (docs/LIVE_LOOK.md section 11): a preset's own look is a draft until the preset is
+                # saved. The version slots' own detector (nam_view.js noteRound / roundSaveRead) says when HX Edit saved
+                # the preset ("save", key: where it was saved, so Save As keeps it at the new place) or left it unsaved
+                # ("discard": another preset loaded, from HX Edit or the Floor's switches). The live look then puts the
+                # saved look on the card, or back on the Floor's screen.
+                import focus_view
+                settings = nam_catalog.load_settings()
+                draft = focus_view.look_draft(settings)
+                if draft is None:
+                    return
+                kind = payload.get('kind')
+                if kind == 'save' and (payload.get('key') in (None, draft[0]) or payload.get('from') == draft[0]):
+                    changed = focus_view.draft_saved(settings, payload.get('key') or draft[0], payload.get('name'))
+                elif kind in ('save', 'discard'):
+                    changed = {focus_view.DRAFT_KEY: None}
+                else:
+                    return
+                for key, kept in changed.items():
+                    nam_catalog.save_setting(key, kept)
+                trace({'type': 'lookDraft', 'event': 'saved' if focus_view.LOOKS_KEY in changed else 'dropped',
+                       'round': kind, 'key': draft[0], 'to': payload.get('key')})
+                for view in (focus, workbench):
+                    if view is not None:
+                        view.show_look(nam_catalog.load_settings())
+                floor_refresh()
+                floor_live_change()
             told_next = [False]
             def follow_floor(state):
                 # Look sync (gear_follow, docs/LIVE_LOOK.md): a reading may say the Floor's gear differs from what HX Edit
@@ -1172,6 +1199,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     preview.inventory_changed()
             if payload.get('type') == 'ready':
                 ready.set()
+            if navigation and payload.get('type') == 'presetRound':
+                # (a save or a discard of the loaded preset: its look not saved yet is kept or dropped, preset_round)
+                try:
+                    preset_round(payload)
+                except Exception as error:      # (the look only: never the session)
+                    trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
             if payload.get('type') == 'versionRound':
                 # (version slots at save time: what a save or a discard cleared, or kept and why, said on the page)
                 trace({key: payload.get(key) for key in ('type', 'stage', 'kind', 'cleared', 'kept', 'slot', 'round', 'error')})
@@ -1319,6 +1352,19 @@ def read_floor(floor_send, library, cap):
            'why': None if seen is None else seen.get('why')})
 
 
+def drop_look_draft(why):
+    """A preset's look not saved yet (focus_view.DRAFT_KEY) never outlives the session that made it: at the close HX Edit
+    has let the preset go unsaved (a discard), and at the start one left by a crash is not mistaken for saved."""
+    try:
+        import focus_view
+        import nam_catalog
+        if focus_view.look_draft(nam_catalog.load_settings()) is not None:
+            nam_catalog.save_setting(focus_view.DRAFT_KEY, None)
+            trace({'type': 'lookDraft', 'event': 'dropped', 'round': why})
+    except Exception as error:                  # (a convenience: never a failed launch)
+        trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
+
+
 def start_gear(floor_reference):
     """What HX Edit shows of the gear at this start (gear_follow): with a Floor, its names and pictures as the last
     reading for this library says them (floor_send.gear_shown), else Show gear as. None when it can't be worked out:
@@ -1387,6 +1433,7 @@ def main():
         # A second start while one is running or still starting: show that one instead of starting another.
         show_running_editor()
         return
+    drop_look_draft('start')                    # (left by a session that ended without its close: not saved)
     import frida
     from nam_catalog import prepare_copy
     from nam_inventory import HX_NAM_DEVICES, scan_profiles
@@ -1502,6 +1549,9 @@ def main():
         SHOWN = name_gear(exe.parent / 'res', shown)
         run_editor(exe, workspace, device, profiles, firmware, floor_reference=args.floor_reference,
                    tone_window=args.tone_window, navigation=args.navigation)
+    # (HX Edit closed: a preset left unsaved is a discard. The close's look then puts the saved look back on the Floor's
+    # screen when the live look had put a draft there: floor_send.note_draft)
+    drop_look_draft('close')
     if args.floor_reference:
         apply_floor_look(closing=True)
 

@@ -9,6 +9,7 @@ starts it, asks it, and keeps what it said for Art packs' chip (view()):
     phase   "off" (no worker: today's way, Apply now), "reading" (the Floor's look is being read), "ready", "error"
     ram     the tool's "live" / "next-open" / "restart": where a change shows (now / when Focus View opens / after a restart)
     saving  a change is on the Floor and not saved on it yet
+    draft   the Floor's screen shows a preset's look not saved yet (look sync, stage 2: docs/LIVE_LOOK.md section 11)
     missing the capture slots whose picture the Floor doesn't hold (the rest of the look is on the Floor)
     scenes  a background the Floor doesn't hold: nothing changed, it needs Update your Floor
 
@@ -26,6 +27,9 @@ import floor_send
 
 LIVE_CONTRACT = 4                   # hx-unbound-floor store_input CONTRACT with floor_look.py live
 PAINT_CONTRACT = 5                  # ... with live --paint and --hold
+# (look sync, stage 2: an ask with "saved" too, floor_send.DRAFTS_CONTRACT. The look shown goes to RAM, the saved one to
+# the card. Its name is the saved look's hash, and "<saved>-<shown>" while a draft is shown: the saved part is what is
+# marked applied)
 PAINTS = ('layer', 'all')           # settings.json "livePaint": a paint asked after each change (off unless set:
                                     # docs/LIVE_LOOK.md section 9)
 QUIT_WAIT = 15.0                    # s release() waits for the worker to save what waits and end
@@ -73,7 +77,7 @@ class LiveLook:
         self.clock = clock
         self.process = None
         self.lock = threading.Lock()
-        self.sent = []                  # the looks asked and not answered yet, oldest first: (hash, store, its file)
+        self.sent = []                  # the looks asked and not answered yet, oldest first: (name, store, its files)
         self.answered = {}              # hash -> (store, the "live" answer) of the last few answered (a "saved" names one)
         self.on_floor = None            # the hash of the look the Floor shows now (the last "live" answer's)
         self.failures = 0               # workers in a row that ended with a failure (BACKOFF, GIVE_UP)
@@ -81,7 +85,7 @@ class LiveLook:
         self.gave_up = False            # none again this session
         self.last_kind = None           # the worker's last event ("gone": it ended because the link went)
         self.state = {'phase': 'off', 'ram': None, 'icons_ram': None, 'saving': False, 'missing': [], 'scenes': [],
-                      'why': None, 'text': ''}
+                      'why': None, 'text': '', 'draft': False}
 
     # ---- what Art packs shows
     def view(self):
@@ -148,44 +152,78 @@ class LiveLook:
         settings = self._settings()
         try:
             store_path, store = floor_send.write_store(self.library, self.memory_of(), settings, with_models=False)
-            look = floor_send.look_hash(store, floor_send._read(floor_send.paths(self.folder())[1]))
+            sent_record = floor_send._read(floor_send.paths(self.folder())[1])
+            saved = floor_send.look_hash(store, sent_record)
+            shown = self._shown(store, settings)
+            look = saved if shown is None else f'{saved}-{floor_send.look_hash(shown, sent_record)}'
             settled = self._settled()
             with self.lock:
-                idle = not self.sent and not self.state['saving'] and (self.on_floor is None or self.on_floor in settled)
+                quiet = not self.sent and not self.state['saving']
+                on = self.on_floor
                 last = self.sent[-1][0] if self.sent else None
-            if look in settled and idle:
+            if shown is None and look in settled and quiet and (on is None or on in settled):
                 return True             # (already the Floor's, and nothing else on its way there: nothing to send)
+            if shown is not None and on == look and quiet and saved in settled:
+                return True             # (this draft is on the Floor's screen, and the saved look on its card)
             if look == last:
                 return True             # (the same look is the last one asked and on its way: one ask is enough)
-            # (this change's own file: the worker reads it when it gets to the ask, by when the next change may have
+            # (this change's own files: the worker reads them when it gets to the ask, by when the next change may have
             # written floor-send.json again)
-            path = Path(store_path).with_name(f'floor-live-{look}.json')
+            path = Path(store_path).with_name(f'floor-live-{saved}.json')
             floor_send.floor_store.write(path, store)
+            files = [path]
+            if shown is not None:
+                files.insert(0, Path(store_path).with_name(f'floor-live-{look}.json'))
+                floor_send.floor_store.write(files[0], shown)
         except (floor_send.SendError, OSError, ValueError) as error:
             self.trace({'type': 'liveLook', 'event': 'store-failed', 'error': str(error)})
             return False
         with self.lock:
-            self.sent.append((look, store, path))
-        if not self._ask('look', look=look, input=str(path)):
+            self.sent.append((look, store, files))
+        more = {'input': str(files[0])} if shown is None else {'input': str(files[0]), 'saved': str(files[1])}
+        if not self._ask('look', look=look, **more):
             with self.lock:
                 self.sent.pop()
-            self._drop([(look, store, path)])
+            self._drop([(look, store, files)])
             return False
         self._set(saving=True)
         return True
+
+    def _shown(self, store, settings):
+        """The look shown, when it is not the saved one: the store with the presets' own backgrounds as HX Edit shows
+        them (a draft: floor_send.stored_scenes(shown=True)). None: the same look (no draft, or tools before two looks)."""
+        root = floor_send.tools_root(settings)
+        if not root or floor_send.tools_contract(root) < floor_send.DRAFTS_CONTRACT:
+            return None
+        backgrounds = store.get('backgrounds') or {}
+        assign = backgrounds.get('assign') or {}
+        stored = floor_send.stored_scenes(settings, shown=True)
+        if stored == floor_send.stored_scenes(settings):
+            return None
+        return dict(store, backgrounds=dict(backgrounds, assign=dict(assign, stored=stored)))
+
+    @staticmethod
+    def _files(entry):
+        return entry[2] if isinstance(entry[2], (list, tuple)) else [entry[2]]
+
+    @staticmethod
+    def _saved_part(look):
+        """The saved look's hash in a look's name ("<saved>-<shown>" while a draft is shown)."""
+        return look.split('-')[0] if isinstance(look, str) else look
 
     def _drop(self, entries):
         """Delete the asks' files, but not one a look still waiting in sent uses: the same look asked again (A, B, A)
         shares its file, which the worker reads only when it gets to that ask."""
         with self.lock:
-            waiting = {str(path) for _, _, path in self.sent}
-        for _, _, path in entries:
-            if str(path) in waiting:
-                continue
-            try:
-                Path(path).unlink()
-            except OSError:
-                pass
+            waiting = {str(path) for entry in self.sent for path in self._files(entry)}
+        for entry in entries:
+            for path in self._files(entry):
+                if str(path) in waiting:
+                    continue
+                try:
+                    Path(path).unlink()
+                except OSError:
+                    pass
 
     def _take(self, look):
         """The asked look `look` (None: the oldest) out of sent, with every one asked before it (answered or not, they
@@ -339,7 +377,8 @@ class LiveLook:
             self._set(phase='error', why=event['not_saving'], ram=event.get('ram'), icons_ram=event.get('icons_ram'),
                       saving=False, missing=floor_send.missing_slots({'event': 'look', 'missing_captures':
                                                                       event.get('missing_captures')}, store) or [],
-                      scenes=[], text=event.get('message') or '')
+                      scenes=[], text=event.get('message') or '', draft=bool(event.get('draft')))
+            floor_send.note_draft(folder, look if event.get('draft') else None)
         elif kind == 'live':
             store, look = self._take(event.get('look'))
             if store is None and event.get('look') in self.answered:
@@ -356,7 +395,9 @@ class LiveLook:
                                                store) or []
             self.failures, self.hold_until = 0, None
             self._set(phase='ready', ram=event.get('ram'), icons_ram=event.get('icons_ram'), saving=bool(event.get('saving')),
-                      missing=missing, scenes=[], text=event.get('message') or '')
+                      missing=missing, scenes=[], text=event.get('message') or '', draft=bool(event.get('draft')))
+            # (a draft on the Floor's screen: the close puts the saved look back there, floor_send.apply_look)
+            floor_send.note_draft(folder, look if event.get('draft') else None)
             if not event.get('saving'):
                 self._done(folder, look)
         elif kind == 'saved':
@@ -371,7 +412,7 @@ class LiveLook:
                 settled = self._settled()
                 with self.lock:
                     saving = self.on_floor is not None and self.on_floor != event.get('look') and \
-                        self.on_floor not in settled
+                        self._saved_part(self.on_floor) not in settled
             self._set(saving=saving, ram=event.get('ram'), icons_ram=event.get('icons_ram'))
             if isinstance(event.get('manifest'), dict):
                 floor_send.note_look({'event': 'look', 'manifest': event['manifest']}, folder)
@@ -384,8 +425,9 @@ class LiveLook:
                     floor_send.note_missing(store, folder, event)
                 settled = self._settled()
                 with self.lock:
-                    # (still saving: a later look asked, or the one on the Floor now waits for its save)
-                    saving = bool(self.sent) or (self.on_floor is not None and self.on_floor not in settled)
+                    # (still saving: a later look asked, or the one on the Floor now waits for its save; a draft's
+                    # saved part is what waits)
+                    saving = bool(self.sent) or (self.on_floor is not None and self._saved_part(self.on_floor) not in settled)
                 self._set(saving=saving, scenes=list(event.get('missing_scenes') or []),
                           missing=floor_send.missing_slots(event, store) or [], text=event.get('message') or '')
             elif why == 'stale':
@@ -411,6 +453,8 @@ class LiveLook:
             entry['painted'] = event['painted']
         if event.get('waiting'):
             entry['waiting'] = event['waiting']
+        if event.get('draft'):
+            entry['draft'] = True
         self.trace(entry)
         self.on_change()
 

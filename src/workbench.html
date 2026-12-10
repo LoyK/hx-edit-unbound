@@ -1173,11 +1173,13 @@ const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip
 const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
 let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
-  const live = !!(floorNow && floorNow.live);
+  const notes = f => ['live', 'drafts', 'draft'].map(k => !!(f && f[k])).join();
+  const before = notes(floorNow);
   floorNow = floor;
   packsBox.set(floor); floorChip.set(floor);
   packsDot.hidden = !FloorPacks.tabDot(floor);
-  if (live !== !!(floor && floor.live)) { shownLook = ''; drawLook(); }   // (the tab's note: at once, or at close)
+  // (the tabs' notes: at once or at close, and whether a preset's look waits for Save preset)
+  if (before !== notes(floor)) { shownLook = ''; drawLook(); }
 }
 const svg = inner => '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + inner + '</svg>';
 const ICON = {
@@ -3896,9 +3898,10 @@ function drawPresetGrid() {
 // the look is for, Background | Picture, and the scenes by name.
 // The same looks as Focus Mode's (focus_view.look_view / look_change; settings.json floorLook.assign for the defaults,
 // presetLooks for a preset and its blocks): nothing is changed here, each choice is asked of the launcher, which checks
-// it, keeps it and sends the looks back ({type: "look"}). The defaults and a preset's own background reach the Floor
-// with the look (its header and scene table: at once with the live look, else when HX Edit closes); one block's own look
-// has no place on the Floor yet. floor_packs.js tabNote says so under each tab.
+// it, keeps it and sends the looks back ({type: "look"}). The defaults reach the Floor with the look (its header: at once
+// with the live look, else when HX Edit closes). A preset's own look is kept only when the preset is saved (look sync,
+// focus_view.DRAFT_KEY): until then its background shows on the Floor's screen with the live look and never reaches the
+// card; one block's own look has no place on the Floor yet. floor_packs.js tabNote says so under each tab.
 let look = null, lookScope = 'block', lookPart = 'scene', lookKind = 'amp', lookFind = '', lookFollowed = '', shownLook = '';
 const sceneThumb = name => { const sc = catalog.scenes[name]; return sc ? (sc.small ? sc.small.picture : sc.pictures[sc.pictures.length - 1]) : ''; };
 const sceneName = name => catalog.scenes[name] ? catalog.scenes[name].name : '';

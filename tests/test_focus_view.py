@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 import msgpack
 
@@ -478,6 +479,11 @@ class PaneDriverTests(unittest.TestCase):
                          ['DSP 1 has no room for that model (80 of 75).', 'Preset 006 did not load.'])
 
     def test_the_page_gets_the_looks_and_a_change_is_checked_for_the_loaded_preset(self):
+        # (Floor tools before look sync's two looks: a preset's look is kept at once, stage 1; drafts: test_look_draft)
+        import floor_send
+        patch = mock.patch.object(floor_send, 'drafts_on', return_value=False)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.view.set_on(True)
         self.view.receive({'type': 'focusBounds', 'window': 4242, 'bounds': {'x': 0, 'y': 0, 'w': 1920, 'h': 954}})
         self.assertTrue(self.wait(lambda: self.panes))

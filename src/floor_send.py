@@ -90,6 +90,16 @@ def tools_root(settings=None):
 # lists (null unlinks one), a capture picture not on the Floor holds back only its own slot. Older tools would run a
 # 30-minute send without the capture pictures, or unlink slots this editor has forgotten: setup.ps1 updates them.
 TOOLS_CONTRACT = 2
+# Look sync, stage 2 (docs/LIVE_LOOK.md section 11): the live look takes two looks, the one shown and the one saved, so a
+# preset's own look can be a draft until the preset is saved. Older tools: stage 1 (a preset's look is kept at once).
+DRAFTS_CONTRACT = 6
+
+
+def drafts_on(settings=None):
+    """A preset's own look is a draft until the preset is saved: with Floor tools that take two looks, or none at all
+    (nothing goes to a Floor then). Tools older than that keep stage 1's way: it is saved at once."""
+    root = tools_root(settings)
+    return root is None or tools_contract(root) >= DRAFTS_CONTRACT
 
 
 def tools_contract(root):
@@ -298,13 +308,14 @@ def models_folder(settings=None, out=None):
     return out, counts
 
 
-def stored_scenes(settings=None):
+def stored_scenes(settings=None, shown=False):
     """{"<setlist * 128 + preset>": scene} from Focus Mode's preset looks (a whole preset's own background); a block's
-    own background inside one preset has no place on the Floor yet."""
-    from focus_view import preset_looks
+    own background inside one preset has no place on the Floor yet. The saved looks (what the Floor's card keeps); shown:
+    with the look not saved yet (the draft, which only the live look puts on the Floor's screen)."""
+    from focus_view import preset_looks, shown_looks
     settings = _settings() if settings is None else settings
     out = {}
-    for key, entry in preset_looks(settings).items():
+    for key, entry in (shown_looks if shown else preset_looks)(settings).items():
         setlist, preset = (int(x) for x in key.split(':'))
         if entry.get('scene'):
             out[str(setlist * 128 + preset)] = entry['scene']
@@ -474,6 +485,27 @@ def mark_applied(store, folder=None):
     look_path.write_text(json.dumps(entry) + '\n', encoding='utf-8')
 
 
+DRAFT_FILE = 'floor-look-draft.json'
+
+
+def note_draft(folder, look):
+    """The live look put a preset's look not saved yet (a draft) on the Floor's screen (look: its name), or the screen
+    shows the saved look again (None). While it is noted, the close's look (apply_look) runs even with nothing to save,
+    so the Floor's screen goes back to the saved look when HX Edit closes (a discard)."""
+    path = paths(folder)[2].with_name(DRAFT_FILE)
+    try:
+        if look:
+            path.write_text(json.dumps({'look': str(look)}) + '\n', encoding='utf-8')
+        elif path.is_file():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def draft_on_floor(folder=None):
+    return paths(folder)[2].with_name(DRAFT_FILE).is_file()
+
+
 def missing_slots(event, store=None):
     """The capture slots floor_look.py look could not link because their picture is not on the Floor, as strings; None
     for any other answer. The tool's answer: {"event": "error", "code": 3, "missing_captures": [a picture of the set by
@@ -600,10 +632,13 @@ def apply_look(library, memory, settings=None, timeout=90):
         return None
     store = store_contents(library, memory, settings)
     state = floor_state(library, memory, settings)
-    if not state['pending']:
+    folder = getattr(library, 'folder', None)
+    # (a draft the live look put on the Floor's screen: this look puts the saved one back there, even with nothing to save)
+    draft = draft_on_floor(folder)
+    if not state['pending'] and not draft:
         return None
     said = (_read(look_path) or {}).get('missing')
-    if isinstance(said, dict) and said.get('hash') == look_hash(store, _read(sent_path)):
+    if isinstance(said, dict) and said.get('hash') == look_hash(store, _read(sent_path)) and not draft:
         return None                                 # (the Floor said this look needs a send: not tried again)
     store = look_store(store, _read(sent_path))
     floor_store.write(store_path, dict(store, packs=store_packs(store, settings)))
@@ -616,6 +651,8 @@ def apply_look(library, memory, settings=None, timeout=90):
     elif event.get('event') == 'look':
         mark_applied(store, getattr(library, 'folder', None))
         note_look(event, getattr(library, 'folder', None))
+    if event.get('event') == 'look':
+        note_draft(folder, None)                    # (the Floor's screen shows the saved look)
     return event
 
 
@@ -1483,7 +1520,15 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
     live_on = bool(live) and live.get('phase') not in (None, 'off')
     if chip is not None and chip['key'] not in ('stopped', 'unsupported', 'not-connected', 'behind'):
         chip = floor_live.chip(live, chip, pending)
-    return {'choice': choice, 'rows': rows, 'follow': follow,
+    # Look sync, stage 2: the loaded preset's look not saved yet (focus_view.look_draft). "Floor up to date" would hide
+    # it (changing only a look doesn't mark the preset changed in HX Edit), so the chip says it instead; shown: the live
+    # look put it on the Floor's screen.
+    import focus_view
+    drafts = drafts_on(settings)
+    draft = drafts and focus_view.look_draft(settings) is not None
+    if draft and chip is not None and chip['key'] == 'in-step':
+        chip = {'key': 'draft', 'tone': 'ok', 'shown': bool(live_on and (live or {}).get('draft') and (live or {}).get('ram') == 'live')}
+    return {'choice': choice, 'rows': rows, 'follow': follow, 'drafts': drafts, 'draft': draft,
             # (the live look runs: a look change goes to the Floor by itself, no Apply now; docs/LIVE_LOOK.md)
             'live': live_on, 'live_state': live if live_on else None,
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),

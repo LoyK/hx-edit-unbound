@@ -330,6 +330,45 @@ Read from the firmware source on December 9, after Nick saw no change at all in 
   **A change that must show:** with Focus View open, set A, a preset with no background of its own, and an **Amp** block selected, change the **Amp** category's background.
 - **`focus_read: null` in the status before the launch meant "not checked", not "not read".** `status` fills it only with `--full`. Without that it returns early once the manifest from the identify query is good. Then `read_state`'s `ram: live` a minute later is what Nick opening Focus View did: its first paint filled HDR.
 
+## 10. HX Edit follows the Floor (look sync, stage 1)
+
+Nick's decision (December 10, `firmware-tests/LOOK-SYNC-DESIGN.md`): when HX Edit and the Floor differ, **HX Edit follows the Floor**. Stage 1 is editor only.
+
+**The rule** (`gear_follow.follow`, one pure function):
+- HX Edit shows the **Floor's names** when its firmware says them (the identify reply's `real` feature, kept in `floor-seen.json` as `firmware.names`).
+- HX Edit shows the **Floor's gear pictures** when a reading can be trusted: the Floor's own manifest (checksummed; with `status --full` also checked against the store header), or a send from this PC that just finished. Never a stale manifest, a send stopped part way, or a Floor without a picture store.
+- Names and pictures follow separately: a Floor can have real names with 3D pictures.
+- Where the Floor's side isn't known, HX Edit shows the library's own **Show gear as** (`showGearAs`), as before.
+- The library's choice is never overwritten. Where it differs from the Floor, Art packs shows it as waiting: pictures need a picture update ("about N min"), names come with the firmware.
+- If the Floor has a real-gear pack this PC hasn't downloaded, HX Edit keeps the 3D renders and Art packs offers the download "to match".
+
+**Where the Floor's last state is kept:** `floor-seen.json` in the library folder, the reading Art packs already keeps. It now has a `gear` entry (`{pictures, at}`). A reading that didn't reach the Floor (not connected, busy, an error) keeps the last one, the same way it already keeps the firmware facts. So the next start matches the Floor it last saw, even before the Floor is read again.
+
+**At start** (`start-hx-edit-nam.pyw` `start_gear`, `gear_pictures`, `name_gear`):
+- The pictures go into HX Edit's copy from the last reading, while this start's reading runs on its own thread. They are patched again only if that reading says otherwise.
+- The names are put in once that reading is in. `prepare_copy(names=False)` leaves them to the launcher, and renaming two msgpack files is quick.
+- `res/gear-names.json` records which names the copy holds and HX Edit's own names for the models it renamed.
+
+**While HX Edit runs**, a new reading (Check the Floor again, a send that finished, a download that finished) can change what HX Edit should show. `follow_floor` handles it:
+- **Live:** the Workbench and Focus Mode get their catalog again (`FocusView.show_gear`): the Floor's pictures, and the Floor's names over the copy's (`nam_catalog.names_overlay`; the player's own `custom-names.csv` names always stay).
+- **At the next start:** HX Edit's own block list, chain pictures and model names are its own files. The panes say once, for a moment, "HX Edit will match your Floor at its next start.", and Art packs keeps that line while it is true.
+
+**The "Real gear names" switch** (the HX Unbound menu and the Workbench's menu): while the Floor's firmware says its names, the switch shows those names and changes nothing. The panes then say "Names follow your Floor. They come with its firmware." With no Floor names known, it works as before: it changes `realNames`, from the next start. Show gear as in Art packs still sets the library's own choice.
+
+**What each Change look tab says** (`floor_packs.js` `tabNote`, under each tab in Focus Mode and the Workbench):
+
+| Tab | Live look on | Live look off |
+|---|---|---|
+| This block | Only in HX Edit for now. Your Floor shows the preset's look or the default. | (the same) |
+| This preset | On your Floor at once. It stays there even if you don't save the preset. | On your Floor when HX Edit closes. It stays there even if you don't save the preset. |
+| Defaults | On your Floor at once. | On your Floor when HX Edit closes. |
+
+A preset's own background is a scene table entry (`floor_send.stored_scenes`). The live plan writes the scene table's changed bytes into the Floor's RAM copy (`STB`, `ram_writes`) and then saves it: it shows at once and is kept at once, not at Save preset. Stage 2 is to make it wait for Save preset.
+
+**"Save for the Floor" is gone** from Focus Mode, the Workbench and the old Floor look page. It wrote `floor-store.json`, which nothing in HX Edit reads. `floor_store.write_for` stays for `floor_store.py --library` (the offline command line).
+
+Tests: `tests/test_gear_follow.py` (the rule for every choice against every Floor state, a Floor whose side is unknown, a missing pack, a firmware without real names, the kept reading, the copy's names and the panes' names, the pane drawing its catalog again), and in `tests/test_workbench_floor_send.py`: `packs_state`'s `follow`, Art packs' words and `tabNote`.
+
 ## What is built, and where
 
 **Floor tools** (hx-unbound-floor, branch `claude/live-look` on `claude/link-pipe-pace`):

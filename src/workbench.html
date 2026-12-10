@@ -1171,9 +1171,13 @@ const el = (tag, cls, words) => { const node = document.createElement(tag); if (
 const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
 const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {openPacks: () => { lookScope = 'packs'; shownLook = ''; drawLook(); }});
 const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
+let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
+  const live = !!(floorNow && floorNow.live);
+  floorNow = floor;
   packsBox.set(floor); floorChip.set(floor);
   packsDot.hidden = !FloorPacks.tabDot(floor);
+  if (live !== !!(floor && floor.live)) { shownLook = ''; drawLook(); }   // (the tab's note: at once, or at close)
 }
 const svg = inner => '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + inner + '</svg>';
 const ICON = {
@@ -3061,7 +3065,8 @@ function openMenu() {
     // working without it: options.menuRow. It stays by default, drawn dark; window_frame.py keeps the window's height
     // right from one launch to the next when it is away.)
     ...(options.menuRow ? [el('hr'), item("Show HX Edit's menu bar", 'File, Edit, Snapshots, Window, Help, Devices', '<i class="sw' + (options.menuBar ? ' on' : '') + '"></i>', () => ask('menuBar', !options.menuBar))] : []),
-    el('hr'), item('Real gear names', 'Amps and effects by the gear they model. Applies the next time you start the editor.', '<i class="sw' + (options.realNames ? ' on' : '') + '"></i>', () => ask('menu', 'realNames')),
+    // (look sync: while the Floor's firmware says its names, HX Edit shows those and the switch says so instead of changing)
+    el('hr'), item('Real gear names', options.namesFromFloor ? 'As your Floor has them: they come with its firmware.' : 'Amps and effects by the gear they model. Applies the next time you start the editor.', '<i class="sw' + (options.realNames ? ' on' : '') + '"></i>', () => ask('menu', 'realNames')),
     // (R8: slots this PC remembers are shown at once but read back before Use on Floor; this reads every one now)
     el('hr'), item('Check Floor slots', 'Read every slot back from the Floor, ignoring what this PC remembers', '', () => ask('menu', 'checkSlots')));
   menu.hidden = false; $('menuButton').setAttribute('aria-expanded', 'true');
@@ -3891,8 +3896,9 @@ function drawPresetGrid() {
 // the look is for, Background | Picture, and the scenes by name.
 // The same looks as Focus Mode's (focus_view.look_view / look_change; settings.json floorLook.assign for the defaults,
 // presetLooks for a preset and its blocks): nothing is changed here, each choice is asked of the launcher, which checks
-// it, keeps it and sends the looks back ({type: "look"}). "Save for the Floor" writes the file the Floor's picture
-// tool reads (the defaults and the capture pictures). The Floor cannot read a preset's own look yet.
+// it, keeps it and sends the looks back ({type: "look"}). The defaults and a preset's own background reach the Floor
+// with the look (its header and scene table: at once with the live look, else when HX Edit closes); one block's own look
+// has no place on the Floor yet. floor_packs.js tabNote says so under each tab.
 let look = null, lookScope = 'block', lookPart = 'scene', lookKind = 'amp', lookFind = '', lookFollowed = '', shownLook = '';
 const sceneThumb = name => { const sc = catalog.scenes[name]; return sc ? (sc.small ? sc.small.picture : sc.pictures[sc.pictures.length - 1]) : ''; };
 const sceneName = name => catalog.scenes[name] ? catalog.scenes[name].name : '';
@@ -3983,8 +3989,7 @@ function lookPanel() {
   top.append(seg, el('span', 'sp'));
   if (lookScope === 'packs') { const box = el('div', 'flpacks'); box.append(packsBox.el); return [top, box]; }
   const button = (words, onclick) => { const b = el('button', 'btn', words); b.onclick = onclick; return b; };
-  const perPreset = 'Focus Mode shows this at once. The Floor takes this preset’s background when HX Edit closes.';
-  const perBlock = 'Focus Mode shows this at once. The Floor can’t show one block’s own look yet: it shows the preset’s or the default.';
+  const perPreset = FloorPacks.tabNote('preset', floorNow), perBlock = FloorPacks.tabNote('block', floorNow);
   const presetWords = () => number3(state.preset.number) + ' ' + (state.preset.name || '');
   let what = el('div'), grid = el('div');
   if (lookScope === 'defaults') {
@@ -4002,12 +4007,7 @@ function lookPanel() {
       what.append(b);
     }
     grid = sceneGrid(now, name => ask('look', {scope: 'default', category: lookKind, scene: name}), {marked: usableScene(starting)});
-    const save = el('button', 'btn pri'); save.style.setProperty('--c', '176 112 224');
-    save.innerHTML = $('save').innerHTML; save.append('Save for the Floor');
-    save.title = 'Writes the file the Floor’s picture tool reads: the default backgrounds and the capture pictures';
-    save.onclick = () => ask('lookSave');
-    top.append(save);
-    foot.append(el('span', '', 'Save for the Floor writes these to a file. The Floor takes them when HX Edit closes; Art packs says what it has.'), el('span', 'sp'));
+    foot.append(el('span', '', FloorPacks.tabNote('defaults', floorNow)), el('span', 'sp'));
     if (moved) { const back = el('button', 'linkish', 'Put every default back'); back.onclick = () => ask('look', {scope: 'default', reset: true}); foot.append(back); }
   } else if (!presetKey()) {
     say.textContent = 'HX Edit has not said which preset this is yet.';

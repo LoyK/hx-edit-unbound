@@ -995,12 +995,98 @@ def load_seen(folder=None):
     return seen if isinstance(seen, dict) and isinstance(seen.get('at'), (int, float)) else None
 
 
+def floor_pictures(seen, sent=None):
+    """The gear pictures the Floor shows, from a reading HX Edit can follow: "3d", "named" or "plain"; None when the
+    reading can't say for sure. Trusted: the Floor's own manifest (checksummed; from status --full also checked against
+    the store header: "verified"), or a send that just finished; never a send stopped part way, a stale manifest or a
+    Floor without a picture store."""
+    if not isinstance(seen, dict) or not seen.get('ok') or seen.get('partial') or seen.get('store') is False:
+        return None
+    manifest = seen.get('manifest')
+    if isinstance(manifest, dict) and seen.get('manifest_state', 'ok') == 'ok':
+        packs = manifest.get('packs') if isinstance(manifest.get('packs'), dict) else manifest
+    elif seen.get('verified') is True and seen.get('matches_record') and isinstance(sent, dict):
+        packs = record_packs(sent)                  # (a send's "done": the Floor holds what this PC just sent)
+    else:
+        return None
+    gear = packs.get('gear') if isinstance(packs, dict) else None
+    if not isinstance(gear, dict) or 'overlay' not in gear:
+        return None
+    overlay = gear['overlay']
+    if overlay is None:
+        return '3d'
+    variant = overlay.get('variant', 'named') if isinstance(overlay, dict) else None
+    return variant if variant in ART_FILES and variant != 'captures' else None
+
+
+def floor_gear(folder=None, seen=None):
+    """The Floor's side as gear_follow.follow takes it: {names, pictures} from the last reading kept for this library
+    (floor-seen.json; the next start begins from it), or None when it says neither. A send stopped part way: the
+    pictures are not followed until it finishes."""
+    seen = load_seen(folder) if seen is None else seen
+    if not isinstance(seen, dict):
+        return None
+    firmware = seen.get('firmware') if isinstance(seen.get('firmware'), dict) else {}
+    names = firmware.get('names') if firmware.get('names') in ('helix', 'real') else None
+    if isinstance(seen.get('gear'), dict) or 'gear' in seen:
+        pictures = (seen.get('gear') or {}).get('pictures')
+    else:                                           # (a reading kept before HX Edit followed the Floor)
+        try:
+            sent = json.loads(paths(folder)[1].read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            sent = None
+        pictures = floor_pictures(seen, sent if isinstance(sent, dict) else None)
+    if Path(str(paths(folder)[1]) + '.partial').is_file():
+        pictures = None
+    pictures = pictures if pictures in ('3d', 'named', 'plain') else None
+    return {'names': names, 'pictures': pictures} if names or pictures else None
+
+
+def gear_shown(settings=None, folder=None, seen=None, floor=True):
+    """What HX Edit shows of the gear now (gear_follow.follow): the Floor's names and pictures where its last reading for
+    this library says them, else the library's Show gear as (always, with floor False: a launch without the Floor). The
+    real-gear packs this PC has: the downloads, and the library's own folder for its choice."""
+    import gear_follow
+    from nam_catalog import gear_choice
+    settings = _settings() if settings is None else settings
+    choice = gear_choice(settings)
+    have = pack_state(settings)
+    here = {variant: bool(have.get(variant)) for variant in gear_follow.VARIANTS}
+    if choice in ('real-named', 'real-plain') and gear_folder(settings) is not None:
+        here[choice.split('-', 1)[1]] = True
+    return gear_follow.follow(choice, floor_gear(folder, seen) if floor else None, here)
+
+
+def shown_folder(pictures, settings=None):
+    """The real-gear pictures for what HX Edit shows ("named" or "plain"; None for "3d"): the library's own folder when
+    its choice is that pack, else the download's."""
+    if pictures not in ('named', 'plain'):
+        return None
+    from nam_catalog import gear_choice
+    settings = _settings() if settings is None else settings
+    if gear_choice(settings) == 'real-' + pictures and gear_folder(settings) is not None:
+        return gear_folder(settings)
+    folder = ART_DIR / pictures
+    return folder if folder.is_dir() and any(folder.glob('*.png')) else None
+
+
 def save_seen(seen, folder=None):
     """Keep a reading. One that says nothing of the firmware (a send's "done", a Floor not connected) keeps the last
     reading's firmware facts: the firmware does not change while HX Edit runs."""
     if isinstance(seen, dict) and seen.get('firmware') is None:
         before = load_seen(folder)
         seen = dict(seen, firmware=before.get('firmware') if before else None)
+    # (the Floor's gear pictures as HX Edit follows them, gear_follow: a reading that answered says them, or that they
+    # can't be trusted; one that did not reach the Floor keeps the last, so the next start matches the Floor it last saw)
+    if isinstance(seen, dict) and seen.get('ok'):
+        try:
+            sent = json.loads(paths(folder)[1].read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            sent = None
+        seen = dict(seen, gear={'pictures': floor_pictures(seen, sent if isinstance(sent, dict) else None), 'at': seen.get('at')})
+    elif isinstance(seen, dict) and seen.get('why') != 'unsupported' and 'gear' not in seen:
+        before = load_seen(folder)
+        seen = dict(seen, gear=before.get('gear') if before else None)
     path = (Path(folder) if folder else library_folder()) / SEEN_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(seen, indent=1) + '\n', encoding='utf-8')
@@ -1257,6 +1343,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
         if 'captures' not in diff['unknown']:
             diff['unknown'].append('captures')
     choice = gear_choice(settings)
+    # (what HX Edit shows: the Floor's names and pictures where it can follow them, gear_follow; the choice waits)
+    follow = gear_shown(settings, folder, seen)
     want = choice.split('-', 1)[1] if choice in ('real-named', 'real-plain') else None
     have = pack_state(settings)
     ready, missing = readiness(settings)
@@ -1395,7 +1483,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
     live_on = bool(live) and live.get('phase') not in (None, 'off')
     if chip is not None and chip['key'] not in ('stopped', 'unsupported', 'not-connected', 'behind'):
         chip = floor_live.chip(live, chip, pending)
-    return {'choice': choice, 'rows': rows,
+    return {'choice': choice, 'rows': rows, 'follow': follow,
             # (the live look runs: a look change goes to the Floor by itself, no Apply now; docs/LIVE_LOOK.md)
             'live': live_on, 'live_state': live if live_on else None,
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),

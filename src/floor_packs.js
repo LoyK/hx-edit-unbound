@@ -152,6 +152,16 @@
     const canRead = !!(s.connection && s.connection.can_read);
     // (without the full-size capture pictures a send waits: it never sends the small icons instead)
     const capReady = s.captures_ready !== false;
+    // (look sync, floor_send.gear_shown: HX Edit shows the Floor's names and pictures where it can follow them; the
+    // choice waits. fo.follows says which part follows, fo.missing a pack the Floor has and this PC hasn't)
+    const fo = s.follow || null, follows = part => !!(fo && fo.follows && fo.follows[part]);
+    const shownPic = fo ? fo.pictures : '3d', label = c => (CHOICES.find(x => x[0] === c) || ['', ''])[1];
+    const mins = (m => m ? ', about ' + m + ' min' : '')(s.bridge ? sends.minutes_shared : sends.minutes);
+    const getPack = variant => {
+      const p = row('real-' + variant).pc || {};
+      return downloading ? {do: 'artStop', label: 'Stop download', sub: p.state === 'unpacking' ? 'Unpacking…' : 'Downloading ' + mb(p.done) + ' of ' + mb(p.total) + ' MB'}
+                         : {do: 'artGet', variant, label: 'Download ' + GEAR[variant], sub: mb(p.size || 246e6) + ' MB from HX Unbound Art'};
+    };
     const send = {do: 'confirm', label: 'Update your Floor', sub: capReady ? (s.bridge ? sendTime(sends.minutes_shared, true) : sendTime(sends.minutes)) : 'Download Gear art for captures first', disabled: !canSend || !capReady};
     const what = () => {
       const o = sends.overlay, parts = [o ? GEAR[o.variant] + (o.count ? ' (' + o.count + ' pictures)' : '') : '3D renders'];
@@ -195,7 +205,9 @@
       case 'need-download': {
         const p = row('real-' + h.variant).pc || {};
         card = {title: 'You chose ' + GEAR[h.variant] + ', but its pictures aren’t on this PC.',
-                line: 'Until then HX Edit and your Floor show 3D renders under real names. Download the pack (' + mb(p.size || 246e6) + ' MB), then update your Floor.',
+                line: 'Until then HX Edit shows ' + GEAR[shownPic] + '. ' + (follows('pictures') && fo.missing === h.variant
+                  ? 'Your Floor already has them: download the pack (' + mb(p.size || 246e6) + ' MB) and HX Edit matches it.'
+                  : 'Download the pack (' + mb(p.size || 246e6) + ' MB), then update your Floor.'),
                 primary: downloading ? {do: 'artStop', label: 'Stop download', sub: p.state === 'unpacking' ? 'Unpacking…' : 'Downloading ' + mb(p.done) + ' of ' + mb(p.total) + ' MB'}
                                      : {do: 'artGet', variant: h.variant, label: 'Download ' + GEAR[h.variant], sub: mb(p.size || 246e6) + ' MB from HX Unbound Art'}};
         break;
@@ -221,15 +233,31 @@
                 line: 'One send puts every gear picture, capture picture and scene on it. After that, a background change takes seconds.',
                 primary: Object.assign({}, send, {label: 'Send to your Floor'})}; break;
       case 'floor-ahead':
-        card = {title: 'Your Floor shows real gear. HX Edit shows 3D renders.',
-                line: 'Show gear as is ' + (CHOICES.find(c => c[0] === choice) || ['', ''])[1] + '. Switch HX Edit to ' + GEAR[h.floor] + ', or put 3D renders back on the Floor.',
-                primary: {do: 'use', choice: 'real-' + h.floor, label: 'Use real gear in HX Edit'},
-                quiet: {do: 'confirm', label: 'Put 3D renders on the Floor', disabled: !canSend}}; break;
+        // (HX Edit follows the Floor's pictures: the choice of 3D renders waits for a picture update; without the
+        // Floor's pack here, HX Edit keeps 3D renders and says the pack is needed to match)
+        card = !follows('pictures')
+          ? {title: 'Your Floor shows real gear. HX Edit shows 3D renders.',
+             line: 'Show gear as is ' + label(choice) + '. Switch HX Edit to ' + GEAR[h.floor] + ', or put 3D renders back on the Floor.',
+             primary: {do: 'use', choice: 'real-' + h.floor, label: 'Use real gear in HX Edit'},
+             quiet: {do: 'confirm', label: 'Put 3D renders on the Floor', disabled: !canSend}}
+          : fo.missing === h.floor
+          ? {title: 'Your Floor shows ' + GEAR[h.floor] + '. This PC doesn’t have that pack.',
+             line: 'HX Edit shows 3D renders until you download it. Show gear as is ' + label(choice) + ': it needs a picture update' + mins + '.',
+             primary: getPack(h.floor), quiet: {do: 'confirm', label: 'Put 3D renders on the Floor', disabled: !canSend}}
+          : {title: 'Your Floor shows ' + GEAR[h.floor] + ', so HX Edit does too.',
+             line: 'Show gear as is ' + label(choice) + ': it needs a picture update' + mins + '.',
+             primary: Object.assign({}, send, {label: 'Put 3D renders on the Floor'}),
+             quiet: {do: 'use', choice: 'real-' + h.floor, label: 'Choose ' + GEAR[h.floor]}}; break;
       case 'gear-behind': {
         const more = missing();
-        card = {title: h.floor === '3d' ? 'HX Edit shows real gear. Your Floor still shows 3D renders.' : 'HX Edit shows ' + GEAR[h.now] + '. Your Floor shows ' + GEAR[h.floor] + '.',
-                line: 'Show gear as is ' + GEAR[h.now] + ', so both should show it. The pack is on this PC but not on the Floor yet.' + (more.length ? ' ' + list(more) + ' go with it.' : ''),
-                primary: send};
+        card = !follows('pictures')
+          ? {title: h.floor === '3d' ? 'HX Edit shows real gear. Your Floor still shows 3D renders.' : 'HX Edit shows ' + GEAR[h.now] + '. Your Floor shows ' + GEAR[h.floor] + '.',
+             line: 'Show gear as is ' + GEAR[h.now] + ', so both should show it. The pack is on this PC but not on the Floor yet.' + (more.length ? ' ' + list(more) + ' go with it.' : ''),
+             primary: send}
+          : {title: fo.missing === h.floor ? 'Your Floor shows ' + GEAR[h.floor] + '. This PC doesn’t have that pack, so HX Edit shows 3D renders.'
+                                           : 'Your Floor shows ' + GEAR[h.floor] + ', so HX Edit does too.',
+             line: 'Show gear as is ' + GEAR[h.now] + ': it needs a picture update' + mins + '.' + (more.length ? ' ' + list(more) + ' go with it.' : ''),
+             primary: send};
         break;
       }
       case 'set-missing': {
@@ -266,8 +294,11 @@
         break;
       }
       case 'names':
-        card = {calm: true, title: 'Your Floor was built with ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names.',
-                line: 'HX Edit shows ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. The Floor can’t switch its names yet: they come with the firmware build. The pictures are the same on both.'}; break;
+        card = follows('names')
+          ? {calm: true, title: 'Your Floor was built with ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names, so HX Edit shows them too.',
+             line: 'Show gear as wants ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. Those come with the firmware: the Floor can’t switch its names yet. The pictures are the same on both.'}
+          : {calm: true, title: 'Your Floor was built with ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names.',
+             line: 'HX Edit shows ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. The Floor can’t switch its names yet: they come with the firmware build. The pictures are the same on both.'}; break;
       default: {
         // (a Floor with the whole capture picture set holds all of them; one from before the set, just this PC's captures')
         const set = row('capture-set').floor || {};
@@ -280,7 +311,13 @@
     }
     // (a finished send the Floor shows only after a restart: said calmly until it restarts, or the player says they did)
     if (s.restart) card.restart = {text: 'Restart your Floor to see the new pictures: turn it off and on once.', link: {do: 'restarted', label: 'Done'}};
-    if ((s.notes || []).includes('names')) card.note = 'Your Floor was built with ' + (f.names === 'real' ? 'real' : 'Helix') + ' names. It can’t switch them yet.';
+    const notes = [];
+    if ((s.notes || []).includes('names')) notes.push(follows('names')
+      ? 'Your Floor was built with ' + (f.names === 'real' ? 'real' : 'Helix') + ' names, so HX Edit shows them too. ' + (f.names === 'real' ? 'Helix' : 'Real') + ' names come with the firmware.'
+      : 'Your Floor was built with ' + (f.names === 'real' ? 'real' : 'Helix') + ' names. It can’t switch them yet.');
+    // (what HX Edit's own lists can show only from a new start: the Workbench and Focus Mode already match the Floor)
+    if (fo && (fo.next_start || []).length) notes.push('HX Edit will match your Floor at its next start.');
+    if (notes.length) card.note = notes.join(' ');
     // (settings.json "linkBridge" and HX Edit holds the Floor with the proxy: the tools share its link, HX Edit stays open;
     // the window says so plainly and offers the usual way if this Floor's firmware can't share it)
     if (local.applyAsk && s.bridge) {
@@ -309,7 +346,8 @@
     // Show gear as: four choices, one setting (the names and the pictures together)
     const picked = local.choice || choice;          // (a click shows at once; the launcher's state follows)
     const choiceView = {options: CHOICES.map(([id, label]) => ({id, label, on: id === picked})),
-                        hint: local.changed ? 'HX Edit shows the new names and pictures the next time it starts.' : 'One choice for names and pictures, in HX Edit and on the Floor.'};
+                        hint: follows('names') || follows('pictures') ? 'HX Edit shows gear the way your Floor has it. Your choice here waits until the Floor gets it.'
+                            : local.changed ? 'HX Edit shows the new names and pictures the next time it starts.' : 'One choice for names and pictures, in HX Edit and on the Floor.'};
 
     // The table
     const floorHead = provenance(f);
@@ -450,7 +488,11 @@
         return {tone: 'ok', lead: '', rest: goesWords(sl).replace(/^s/, 'S').replace(' when you close HX Edit', ' when you close'),
                 actions: [{do: 'applyAsk', label: 'or now', link: true, disabled: !(s && s.can_send)}]};
       }
-      case 'behind': return {tone: 'wait', lead: 'Floor is behind', rest: ' · ' + what(), actions: [{do: 'packs', label: 'Art packs'}]};
+      case 'behind':
+        // (HX Edit shows the Floor's pictures: nothing is behind, the choice waits for a picture update)
+        if ((c.why === 'floor-ahead' || c.why === 'gear-behind') && s.follow && s.follow.follows && s.follow.follows.pictures)
+          return {tone: 'wait', lead: 'Show gear as waits', rest: ' · needs a picture update', actions: [{do: 'packs', label: 'Art packs'}]};
+        return {tone: 'wait', lead: 'Floor is behind', rest: ' · ' + what(), actions: [{do: 'packs', label: 'Art packs'}]};
       case 'stopped': return {tone: 'wait', lead: 'Send stopped', rest: '', actions: [{do: 'packs', label: 'Resume'}]};
       // (the live look, docs/LIVE_LOOK.md: a change goes to the Floor by itself, then is saved on it; no Apply now)
       case 'live': return c.reading
@@ -475,6 +517,17 @@
     }
   }
   const tabDot = s => !!(s && s.chip && ['behind', 'stopped'].includes(s.chip.key));
+  // What a Change look tab changes on the Floor (Focus Mode, the Workbench): true with the live look on (s.live, the
+  // change goes at once: docs/LIVE_LOOK.md) and off (the look goes when HX Edit closes). A preset's background is in the
+  // Floor's scene table, so it goes with the look and is kept on the Floor at once, not at Save preset (look sync stage 2
+  // changes that); one block's own look has no place on the Floor yet.
+  function tabNote(scope, s) {
+    const when = s && s.live ? 'On your Floor at once.' : 'On your Floor when HX Edit closes.';
+    if (scope === 'block') return 'Only in HX Edit for now. Your Floor shows the preset’s look or the default.';
+    if (scope === 'preset') return when + ' It stays there even if you don’t save the preset.';
+    if (scope === 'defaults') return when;
+    return '';
+  }
 
   // ---- drawing -----------------------------------------------------------------------------------------------------
   function make(tag, cls, text) {
@@ -653,7 +706,7 @@
     return api;
   }
 
-  const out = {packsView, chipView, tabDot, ArtPacks, FloorChip};
+  const out = {packsView, chipView, tabDot, tabNote, ArtPacks, FloorChip};
   if (typeof window !== 'undefined') window.FloorPacks = out;
   if (typeof module !== 'undefined' && module.exports) module.exports = out;
 })();

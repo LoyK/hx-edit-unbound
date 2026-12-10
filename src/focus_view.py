@@ -144,12 +144,14 @@ LOCAL_ART = {'full': (ROOT / 'helix_model_icons' / 'full', PACK / 'helix-gear-ar
              'plates': (ROOT / 'focus_backgrounds' / 'plates', PACK / 'focus-backgrounds' / 'sources')}
 
 
-def art_folders(resources, settings=None):
+def art_folders(resources, settings=None, shown=None):
     """The folders the page's pictures come from: {name: folder}. Always: the prepared copy's model pictures
     (256 px), the capture pictures (128 px) and the Floor's backgrounds (800 x 480). Larger ones when this PC has
     them (settings.json "focusArt": {"models", "captures", "scenes"}, the same as JSON in HX_EDIT_FOCUS_ART, else
     LOCAL_ART: the art pack unzipped into art/, or the checkout's own full-size renders). With "Real gear names" on, the
-    real-gear pictures this PC has (settings.json "realGearArt", nam_catalog.real_gear_art) as "realgear"."""
+    real-gear pictures this PC has (settings.json "realGearArt", nam_catalog.real_gear_art) as "realgear". shown: what HX
+    Edit shows ({"names", "pictures"}, gear_follow: the Floor's where it can follow them); its real-gear pictures, if
+    any, take the setting's place (floor_send.shown_folder)."""
     art = (settings or {}).get('focusArt') if isinstance((settings or {}).get('focusArt'), dict) else {}
     try:                                           # a test build names this PC's folders without touching settings.json
         named = json.loads(os.environ.get('HX_EDIT_FOCUS_ART') or '{}')
@@ -174,7 +176,11 @@ def art_folders(resources, settings=None):
         if found:
             folders[name] = found
     from nam_catalog import real_gear_art          # (only the settings given: a test or pane never reads this PC's)
-    real = real_gear_art(settings if isinstance(settings, dict) else {})
+    if isinstance(shown, dict):
+        from floor_send import shown_folder
+        real = shown_folder(shown.get('pictures'), settings if isinstance(settings, dict) else {})
+    else:
+        real = real_gear_art(settings if isinstance(settings, dict) else {})
     if real:
         folders['realgear'] = real
     return {name: folder for name, folder in folders.items() if Path(folder).is_dir()}
@@ -439,19 +445,22 @@ def look_change(settings, change, preset, scenes, pictures, models):
     return kept()
 
 
-def catalog(resources, settings=None):
+def catalog(resources, settings=None, shown=None, names=None):
     """Everything the page needs to draw any block of this copy of HX Edit.
 
     {"models": {symbol: {name, category, key, tint, pictures, picture, scene, params}}, "controls": {display type: rules},
      "scenes": {...}, "captures": {"pictures": [url templates with {icon}]}, "nam": [NAM engine symbols],
      "pictures": {picture id: {name, group, urls}}: every picture a block can be given in place of its own (the models'
      renders as "model:<HX Edit's picture file>", the capture pictures as "capture:<id>"),
-     "nam_kinds": [{name, gears}]: the kinds of NAM capture, in the block picker's order (the last takes the rest)}"""
+     "nam_kinds": [{name, gears}]: the kinds of NAM capture, in the block picker's order (the last takes the rest)}
+    shown: what HX Edit shows (art_folders); names: {symbol: name} over the copy's own names (nam_catalog.names_overlay:
+    the Floor's names, while HX Edit's own lists keep the copy's until its next start)."""
     resources = Path(resources)
     definitions = _clean(msgpack.unpackb((resources / 'HelixModelDefs.bin').read_bytes()))
     tree = _clean(msgpack.unpackb((resources / 'HX_ModelCatalog.bin').read_bytes()))
     controls = json.loads((resources / 'HelixControls.json').read_text(encoding='utf-8', errors='replace'))
-    folders = art_folders(resources, settings)
+    folders = art_folders(resources, settings, shown)
+    names = names if isinstance(names, dict) else {}
     from nam_catalog import real_gear_picture
     try:
         renders = json.loads((ROOT / 'helix_model_icons' / 'icons.json').read_text(encoding='utf-8')).get('icons') or {}
@@ -497,7 +506,7 @@ def catalog(resources, settings=None):
             pictures.append(_url('models', image))        # (the stock input/output pictures are strips of glyphs)
         params = parameters(model, entry.get('params'), controls)
         used.update(p['display'] for p in params)
-        title = str(entry.get('name') or model.get('name') or symbol).strip()
+        title = str(names.get(symbol) or entry.get('name') or model.get('name') or symbol).strip()
         own = f'model:{image}' if pictures and PICTURE_ID.fullmatch(f'model:{image}') else None
         if own and not nam:
             gallery.setdefault(own, {'name': title, 'group': label, 'urls': pictures})
@@ -609,9 +618,12 @@ class FocusView:
     PAGE_NAME = PAGE
     PROFILE = 'Focus WebView'
 
-    def __init__(self, resources, *, settings=None, on_action=None, trace=None, process_factory=subprocess.Popen, exe=None):
+    def __init__(self, resources, *, settings=None, on_action=None, trace=None, process_factory=subprocess.Popen, exe=None,
+                 shown=None):
         self.resources = Path(resources)
         self.settings = settings if isinstance(settings, dict) else {}
+        self.shown = shown if isinstance(shown, dict) else None  # what HX Edit shows (gear_follow; show_gear follows the Floor)
+        self.names = {}                                          # names over the copy's own (nam_catalog.names_overlay)
         self.on_action = on_action
         self.trace = trace or (lambda value: None)
         self.process_factory = process_factory
@@ -638,8 +650,13 @@ class FocusView:
 
     def catalog(self):
         if self._catalog is None:
-            self._catalog = catalog(self.resources, self.settings)
+            self._catalog = catalog(self.resources, self.settings, self.shown, self.names)
         return self._catalog
+
+    def show_gear(self, shown, names=None):
+        """The gear as HX Edit now shows it (gear_follow: the Floor's names and pictures): the catalog again, drawn at once.
+        names: {symbol: name} over the copy's own (nam_catalog.names_overlay)."""
+        self.queue.put(('gear', (dict(shown) if isinstance(shown, dict) else None, dict(names) if isinstance(names, dict) else {})))
 
     def frida_options(self):
         return {**frida_options(self.catalog()['models']), 'focusWriteNotify': write_notify(self.settings),
@@ -1208,6 +1225,11 @@ class FocusView:
         elif kind == 'look':
             self.look = value
             self._show_look()
+        elif kind == 'gear':
+            self.shown, self.names = value
+            self._catalog = None
+            if self.page_ready:
+                self._write('P', {'type': 'catalog', 'catalog': self.catalog()})
         elif kind == 'floor':
             self.floor = value
             if self.page_ready:

@@ -792,7 +792,6 @@ class TonePreview:
         leveling = None      # Level presets: a nam_level_flow.LevelFlow while the Level page has been opened
         level_page = False   # the page shows Level instead of the library
         look_page = False    # the page shows the Floor look instead of the library
-        look_saved = None    # {path, at, slots}: the Floor look file written in this session
         floor_actions = None   # Art packs' actions (floor_send.FloorActions), made when first used
         tone_modes = {}  # TONE3000 tone ID -> the conversion chosen for it (nam_modes.MODES key)
         mode_now = None  # the conversion of the profile being auditioned
@@ -1487,8 +1486,7 @@ class TonePreview:
         def look_view():
             import floor_store
             from nam_catalog import load_settings
-            view = floor_store.view(look_slots(), self.library.payload_metadata(), load_settings().get('floorLook'),
-                                    look_saved)
+            view = floor_store.view(look_slots(), self.library.payload_metadata(), load_settings().get('floorLook'))
             view['floor'] = floor_view()
             return view
 
@@ -1532,20 +1530,8 @@ class TonePreview:
             else:
                 look['assign'] = floor_store.assignment(choice, [scene['id'] for scene in floor_store.scenes()])
             save_setting('floorLook', look)
-            status('Backgrounds changed. Save to update the file for the Floor.' if choice is not None else
-                   'Backgrounds back to the defaults. Save to update the file for the Floor.')
-
-        def look_save():
-            nonlocal look_saved
-            import floor_store
-            from floor_memory import FloorMemory
-            from nam_catalog import load_settings
-            path, store = floor_store.write_for(self.library, FloorMemory(self.library.folder),
-                                                load_settings().get('floorLook'))
-            from datetime import datetime
-            look_saved = {'path': str(path), 'at': datetime.now().strftime('%H:%M'), 'slots': len(store['nam']['slots'])}
-            status(f'Saved for the Floor: {look_saved["slots"]} capture pictures and the backgrounds. It goes onto the '
-                   'Floor after the firmware install (HX Edit closed).')
+            status(('Backgrounds changed.' if choice is not None else 'Backgrounds back to the defaults.') +
+                   ' On your Floor at once with the live look, else when HX Edit closes.')
 
         def level_open():
             # The Level page: the current preset, after putting right a measurement cut short. It is a
@@ -1949,8 +1935,6 @@ class TonePreview:
                         look_open()
                     elif command == 'lookAssign':
                         look_assign(json.loads(argument) if argument else None)
-                    elif command == 'lookSave':
-                        look_save()
                     elif command in ('floorSend', 'floorApply', 'floorCheck') and self.library:
                         floor().hand_over({'floorSend': 'send', 'floorApply': 'apply', 'floorCheck': 'check'}[command])
                     elif command == 'floorUse' and self.library:

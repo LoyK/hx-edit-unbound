@@ -755,7 +755,7 @@ class ScriptTests(unittest.TestCase):
     def test_change_look_asks_the_launcher_which_keeps_it_and_sends_the_looks_back(self):
         page = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
         for piece in ("ask('look', {scope: 'block', preset: presetRef(), key, ...more})", "ask('look', {scope: 'preset', preset: presetRef(), scene: name})",
-                      "ask('look', {scope: 'default', category: key, scene: name})", "ask('lookSave')", "message.type === 'look'",
+                      "ask('look', {scope: 'default', category: key, scene: name})", "message.type === 'look'",
                       "const blockKey = block => isNam(block) && Number.isInteger(block.slot) ? 'slot:' + block.slot : block.model;",
                       "return kept && kept.name === (state.preset.name || '') ? kept : null;",
                       "showScene(sceneOf(block).name); showGear(block);"):
@@ -804,9 +804,13 @@ class ScriptTests(unittest.TestCase):
         self.assertNotIn('localStorage', page)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         for piece in ('changed = focus.changed_look(value, nam_catalog.load_settings())', 'nam_catalog.save_setting(key, kept)',
-                      'focus.show_look(nam_catalog.load_settings())', 'Thread(target=focus_look_save, daemon=True).start()',
-                      "floor_store.write_for(library, FloorMemory(library.folder),"):
+                      'focus.show_look(nam_catalog.load_settings())'):
             self.assertIn(piece, launcher)
+        # look sync stage 1: no "Save for the Floor" (it wrote floor-store.json, which nothing in HX Edit reads); each tab
+        # says what it changes on the Floor (floor_packs.js tabNote), with the live look on or off
+        for gone in ("ask('lookSave')", 'Save for the Floor', 'focus_look_save', 'floor_store.write_for'):
+            self.assertNotIn(gone, page + launcher)
+        self.assertIn("function lookNote() { $('lookNote').textContent = FloorPacks.tabNote(lookTab, floorNow); }", page)
 
     def test_hx_edits_toolbar_steps_aside_and_undo_is_hx_edits_own(self):
         helper = (ROOT / 'NamLibrary.cs').read_text(encoding='utf-8')

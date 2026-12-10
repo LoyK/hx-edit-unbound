@@ -15,6 +15,10 @@ import time
 ROOT = Path(__file__).resolve().parent
 # helix-lt-nam's converter: inside a built package (beside src), else beside the repository folder
 FLOOR_SEEN = None   # the Floor's firmware profile for this launch (floor_firmware.detect), set by the launcher
+SHOWN = None        # what this launch's copy shows of the gear: gear_follow.follow's answer (name_gear), or None
+# (look sync's two lines, gear_follow: the panes show them for a moment; Art packs keeps the first while it is true)
+NEXT_START = 'HX Edit will match your Floor at its next start.'
+NAMES_FROM_FLOOR = 'Names follow your Floor. They come with its firmware.'
 CONVERTER = next((base / 'helix-lt-nam' / 'tools' / 'nam2ir.py' for base in (ROOT.parent, ROOT.parent.parent)
                   if (base / 'helix-lt-nam' / 'tools' / 'nam2ir.py').is_file()),
                  ROOT.parent.parent / 'helix-lt-nam' / 'tools' / 'nam2ir.py')
@@ -266,6 +270,16 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
     workbench = None
     frame = None
     after_resume = []           # what runs once HX Edit is running (the Workbench, when it was left on)
+    # Look sync (gear_follow, docs/LIVE_LOOK.md): what HX Edit shows of the gear now, gear_follow.follow's answer. The copy
+    # holds SHOWN until its next start; the Workbench and Focus Mode follow a newer reading at once (follow_floor).
+    gear_now = [SHOWN]
+
+    def names_real():
+        # (the Real gear names tick: the names HX Edit shows, the Floor's while its firmware says them)
+        return gear_now[0]['names'] == 'real' if gear_now[0] else nam_catalog.real_names_on()
+
+    def names_from_floor():
+        return bool(gear_now[0] and (gear_now[0].get('follows') or {}).get('names'))
     if navigation:
         # Classic's "Chain pictures" (Reveal B12): HX Edit's own model pictures unless "3D gear" was chosen, put in place
         # before HX Edit reads them (both sets are kept in the copy: nam_catalog.patch_model_art); the trial build's
@@ -323,7 +337,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             focus_options = {}
             try:
                 from focus_view import FocusView
-                focus = FocusView(exe.parent / 'res', settings=nam_catalog.load_settings(), trace=trace)
+                focus = FocusView(exe.parent / 'res', settings=nam_catalog.load_settings(), trace=trace, shown=SHOWN)
                 focus_options = focus.frida_options()
                 # Research only (a copy prepared with this marker file): HX Edit's own chain changes go to the trace.
                 focus_options['chainProbe'] = (exe.parent / 'res' / 'chain-probe.flag').is_file()
@@ -338,7 +352,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     from workbench import WorkbenchView, setting_on
                     import dsp_costs
                     # (the DSP costs it measured are dropped when the Floor answers with another firmware)
-                    workbench = WorkbenchView(exe.parent / 'res', settings=nam_catalog.load_settings(), trace=trace,
+                    workbench = WorkbenchView(exe.parent / 'res', settings=nam_catalog.load_settings(), trace=trace, shown=SHOWN,
                                               firmware=dsp_costs.firmware_of(FLOOR_SEEN))
                     workbench_start = setting_on(nam_catalog.load_settings())
                 except Exception as error:
@@ -427,6 +441,15 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # Every permanent slot read back, ignoring what this PC remembers (nam_view checkAllSlots, R8).
                     if not detached.is_set():
                         script.post({'type': 'checkSlots', 'payload': {}})
+                elif name == 'realNames' and names_from_floor():
+                    # (look sync: HX Edit shows the names the Floor's firmware has; the switch would only contradict them.
+                    # Show gear as in Art packs keeps the library's own choice, shown as waiting)
+                    meter.set_real_names(names_real())
+                    for view in (workbench, focus):
+                        if view is not None:
+                            view.notice(NAMES_FROM_FLOOR)
+                    if workbench is not None:
+                        workbench.show_options(menu_options())
                 elif name == 'realNames':
                     # The catalog is renamed when the copy is prepared, so the choice applies from the next launch.
                     on = not nam_catalog.real_names_on()
@@ -519,7 +542,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             def menu_options():
                 # (firmwareNotice: the Floor did not say which firmware it runs this launch; one line on the page until OK)
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
-                        'firmwareNotice': firmware_note, 'realNames': nam_catalog.real_names_on(),
+                        'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(),
                         'scenePin': scene_pin_kept()}
             def frame_show():
                 try:
@@ -614,6 +637,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     def post(art):
                         actions.art_event(art)
                         shown = dict(actions.state(fresh=not art.get('running')), said=dict(said))
+                        follow_floor(shown)
                         for view in floor_panes():
                             view.show_floor(shown)
                     actions = floor_send.FloorActions(library, say=say, post=post)
@@ -632,6 +656,36 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 actions = floor_packs()
                 if actions is not None and actions.live is not None:
                     Thread(target=actions.live.change, daemon=True).start()
+            told_next = [False]
+            def follow_floor(state):
+                # Look sync (gear_follow, docs/LIVE_LOOK.md): a reading may say the Floor's gear differs from what HX Edit
+                # shows. The Workbench and Focus Mode follow at once (their catalog again, the Floor's names over the
+                # copy's); HX Edit's own block list, names and pictures only at its next start, said once, quietly.
+                follow = state.get('follow') if isinstance(state, dict) else None
+                if not isinstance(follow, dict) or SHOWN is None:
+                    return
+                import gear_follow
+                now = {part: follow.get(part) for part in ('names', 'pictures')}
+                before = gear_now[0] or {}
+                gear_now[0] = follow
+                if now != {part: before.get(part) for part in ('names', 'pictures')}:
+                    overlay = nam_catalog.names_overlay(exe.parent / 'res', now['names'])
+                    for view in floor_panes():
+                        view.show_gear(now, overlay)
+                    trace({'type': 'gear', 'event': 'follow', **now})
+                if now['names'] != before.get('names') or names_from_floor() != bool((before.get('follows') or {}).get('names')):
+                    if meter is not None:
+                        meter.set_real_names(names_real())
+                    if workbench is not None:
+                        workbench.show_options(menu_options())
+                # (only what differs because HX Edit follows the Floor; a new Show gear as with no Floor known says
+                # so in Art packs itself)
+                later = [part for part in gear_follow.differs(now, SHOWN) if (follow.get('follows') or {}).get(part)]
+                state['follow'] = dict(follow, next_start=later)
+                if later and not told_next[0]:
+                    told_next[0] = True
+                    for view in floor_panes():
+                        view.notice(NEXT_START)
             def floor_refresh():
                 # Art packs' state again (a look change may now be waiting: floor-look.json's hash), off this thread
                 actions = floor_packs()
@@ -640,6 +694,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 def run():
                     try:
                         shown = dict(actions.state(), said=dict(actions.said))
+                        follow_floor(shown)
                         for view in floor_panes():
                             view.show_floor(shown)
                     except Exception as error:           # (Art packs only: never the launcher)
@@ -661,7 +716,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # its next start); the menu's Real gear names switch follows
                     if actions.use(argument):
                         if meter is not None:
-                            meter.set_real_names(nam_catalog.real_names_on())
+                            meter.set_real_names(names_real())
                         if workbench is not None:
                             workbench.show_options(menu_options())
                 elif do == 'artGet':
@@ -671,20 +726,6 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 elif do == 'restarted':
                     actions.restarted()
                 floor_refresh()
-            def focus_look_save(view=None):
-                view = view or focus                     # the pane that asked (Focus Mode or the Workbench)
-                try:
-                    import floor_store
-                    from floor_memory import FloorMemory
-                    path, store = floor_store.write_for(library, FloorMemory(library.folder),
-                                                        nam_catalog.load_settings().get('floorLook'))
-                except Exception as error:               # no library folder, a picture folder that has gone
-                    trace({'type': 'focusView', 'event': 'look-save-failed', 'error': str(error)})
-                    view.notice(f'The file for the Floor was not saved. {error}')
-                    return
-                trace({'type': 'focusView', 'event': 'look-saved', 'slots': len(store['nam']['slots'])})
-                view.notice(f"Saved for the Floor: the default backgrounds and {len(store['nam']['slots'])} capture pictures. "
-                             "It goes onto the Floor with its next picture update.")
             def pane_request(view, shown, name, value):
                 # What either pane asks of HX Edit, each request checked by the pane's driver (focus_view.FocusView)
                 # and only while that pane is shown. True when it was one of these.
@@ -742,10 +783,6 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             focus.show_look(nam_catalog.load_settings())
                             floor_refresh()
                             floor_live_change()         # (on the Floor at once, with the live look)
-                elif name == 'lookSave':
-                    # "Save for the Floor": the file the Floor's picture tool reads, as Save on the Floor look page.
-                    if focus is not None and focus_on[0]:
-                        Thread(target=focus_look_save, daemon=True).start()
                 elif name == 'floor':
                     floor_ask(value, focus is not None and focus_on[0])   # (Change look's Art packs)
             def workbench_panel(value):
@@ -963,11 +1000,6 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # Floor look's Art packs (the Workbench, Classic+ and Rig on stage draw it alike)
                     floor_ask(value, workbench_on[0] and not focus_on[0])
                     return
-                if name == 'lookSave':
-                    # "Save for the Floor": the file the Floor's picture tool reads, as Focus Mode's and the old page's Save.
-                    if workbench_on[0] and not focus_on[0]:
-                        Thread(target=focus_look_save, args=(workbench,), daemon=True).start()
-                    return
                 if name == 'toolClose':
                     # The Workbench closed the frame a tool sat in (Close, Back to the chain, Esc, another tool's
                     # place): its window closes as its own Close does. (why: the view gave up waiting for it, R1)
@@ -1094,7 +1126,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             meter = DspMeter(trace=trace, on_choice=unbound_choice, icons=exe.parent / 'res' / 'icons_models')
             meter.set_ir_dots(ir_dots[0])
             meter.set_chain_art(chain_art[0])
-            meter.set_real_names(nam_catalog.real_names_on())
+            meter.set_real_names(names_real())
             for name, on in chain_options.items():
                 meter.set_chain_option(name, on)
             meter.set_chain_option('focusMode', False)
@@ -1287,6 +1319,40 @@ def read_floor(floor_send, library, cap):
            'why': None if seen is None else seen.get('why')})
 
 
+def start_gear(floor_reference):
+    """What HX Edit shows of the gear at this start (gear_follow): with a Floor, its names and pictures as the last
+    reading for this library says them (floor_send.gear_shown), else Show gear as. None when it can't be worked out:
+    the copy is then made from Show gear as alone, as before."""
+    try:
+        import floor_send
+        import nam_catalog
+        return floor_send.gear_shown(nam_catalog.load_settings(), floor=floor_reference)
+    except Exception as error:                  # (a convenience: never a failed launch)
+        trace({'type': 'gear', 'event': 'follow-failed', 'error': str(error)[:200]})
+        return None
+
+
+def gear_pictures(shown):
+    """The real-gear pictures for the copy, or None for the 3D renders."""
+    import floor_send
+    import nam_catalog
+    if shown is None:
+        return nam_catalog.real_gear_art(nam_catalog.load_settings())
+    return floor_send.shown_folder(shown['pictures'], nam_catalog.load_settings())
+
+
+def name_gear(resources, shown):
+    """The copy's model names as shown (nam_catalog.name_copy). Returns what the copy shows (SHOWN), or None."""
+    import nam_catalog
+    nam_catalog.name_copy(resources, nam_catalog.real_names_on() if shown is None else shown['names'] == 'real')
+    if shown is None:
+        return None
+    trace({'type': 'gear', 'event': 'shown', 'names': shown['names'], 'pictures': shown['pictures'],
+           'follows': shown.get('follows'), 'waiting': [w['what'] for w in shown.get('waiting') or []],
+           'missing': shown.get('missing')})
+    return dict(shown)
+
+
 def floor_start_work():
     """The start-up reading and look change, on their own thread while the launcher prepares HX Edit's copy, so nobody
     waits for them (joined before HX Edit starts: it takes the Floor's link)."""
@@ -1316,7 +1382,7 @@ def prepared_workspace():
 
 
 def main():
-    global FLOOR_SEEN
+    global FLOOR_SEEN, SHOWN
     if not claim_launch():
         # A second start while one is running or still starting: show that one instead of starting another.
         show_running_editor()
@@ -1396,7 +1462,7 @@ def main():
             print(f'Floor firmware: {floor.describe()} ({floor.source})')
             # (after that question, which uses the same link: the Floor read for Art packs and a waiting look change)
             floor_work = floor_start_work()
-        exe = prepare_copy(workspace, scan_error, hx_nam=args.hx_nam, floor=floor)
+        exe = prepare_copy(workspace, scan_error, hx_nam=args.hx_nam, floor=floor, names=False)
         if proxy:
             placed = link_proxy.place(exe.parent, proxy)
             print(f'Link bridge proxy ({"test launch" if proxy_by == "test" else "Share the Floor link"}): {placed} ({proxy[1]})')
@@ -1409,20 +1475,31 @@ def main():
             from nav_resources import patch_navigation_resources, patch_library_navigation
             patch_navigation_resources(exe.parent)
             patch_library_navigation(exe.parent)
+        # Look sync (gear_follow, docs/LIVE_LOOK.md): HX Edit shows gear the way the Floor has it, its names from its
+        # firmware and its pictures from its manifest, as the last reading for this library says (floor-seen.json); the
+        # library's Show gear as where the Floor's side is not known. The pictures go in now, from the last reading, and
+        # again only if this start's reading (on its own thread) says otherwise; the names once it is in (a quick rename).
+        shown = start_gear(args.floor_reference)
         if args.nam_category:
-            from nam_catalog import choose_model_art, load_settings, patch_model_art, patch_nam_category, real_gear_art
+            from nam_catalog import choose_model_art, load_settings, patch_model_art, patch_nam_category
             patch_nam_category(exe.parent / 'res')
             # "Chain pictures" (Classic's chooser, Reveal B12): HX Edit's own icons unless "3D gear" was chosen
             # (settings.json "chainModelArt": true). HX Edit's block list and grid show the same set: it reads them from
             # its own picture files, so the chosen set goes into this launch's copy (both are kept there,
             # patch_model_art); a choice made while HX Edit runs changes the signal chain at once and the block list at
-            # the next start. The Workbench and Focus Mode keep the 3D set either way (icons_models_3d). With "Real gear
-            # names" on and a real-gear art folder on this PC (nam_catalog.real_gear_art), its pictures stand in for the
-            # renders it has, made at HX Edit's sizes in this copy only.
-            patch_model_art(exe.parent / 'res', real_gear_art(load_settings()))
+            # the next start. The Workbench and Focus Mode keep the 3D set either way (icons_models_3d). With real-gear
+            # pictures shown (start_gear) and their pack on this PC, they stand in for the renders they have, made at HX
+            # Edit's sizes in this copy only.
+            patch_model_art(exe.parent / 'res', gear_pictures(shown))
             choose_model_art(exe.parent / 'res', load_settings().get('chainModelArt') is True)
         if args.floor_reference:
             floor_work.join()                       # (the read is capped; a look change takes seconds)
+            fresh = start_gear(True)
+            if args.nam_category and fresh is not None and shown is not None and fresh['pictures'] != shown['pictures']:
+                patch_model_art(exe.parent / 'res', gear_pictures(fresh))
+                choose_model_art(exe.parent / 'res', load_settings().get('chainModelArt') is True)
+            shown = fresh if fresh is not None else shown
+        SHOWN = name_gear(exe.parent / 'res', shown)
         run_editor(exe, workspace, device, profiles, firmware, floor_reference=args.floor_reference,
                    tone_window=args.tone_window, navigation=args.navigation)
     if args.floor_reference:

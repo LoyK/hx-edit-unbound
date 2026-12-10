@@ -548,14 +548,15 @@ class FloorLookTests(unittest.TestCase):
         body = page[page.index('// ---- Floor look:'):page.index('function libraryRow(')]
         asked = __import__('re').findall(r"ask\('look', \{scope: '([a-z]+)'", body)
         self.assertEqual(sorted(set(asked)), ['block', 'default', 'preset'])           # focus_view.look_change's scopes
-        self.assertIn("ask('lookSave')", body)
+        self.assertNotIn("ask('lookSave')", page)                                     # look sync: no Save for the Floor
         self.assertNotIn("'look'", page[page.index('const OLD_PAGES'):page.index('const OLD_PAGES') + 80])   # no longer the old page
         # the view follows the block picked in the chain; a NAM block is an amp to the Floor, as focus_view.tidy_looks has it
         self.assertIn("const kindKeyOf = block => isNam(block) ? 'amp' : model(block).key || '';", body)
         # said, not pretended: a preset's own background reaches the Floor (floor_look.py's scene table, one per stored
-        # preset); a block's own look inside one preset does not yet
-        self.assertIn('The Floor takes this preset’s background when HX Edit closes.', body)
-        self.assertIn('The Floor can’t show one block’s own look yet', body)
+        # preset); a block's own look inside one preset does not yet. The words are floor_packs.js tabNote's, for each tab
+        self.assertIn("const perPreset = FloorPacks.tabNote('preset', floorNow), perBlock = FloorPacks.tabNote('block', floorNow);", body)
+        self.assertIn("foot.append(el('span', '', FloorPacks.tabNote('defaults', floorNow)), el('span', 'sp'));", body)
+        self.assertNotIn('The Floor cannot read a preset', page)
         self.assertNotIn('until its firmware can read a look per preset', body)
 
     def test_floor_look_works_as_focus_modes_change_look_does(self):
@@ -578,10 +579,8 @@ class FloorLookTests(unittest.TestCase):
         # who the look is for, in Focus Mode's own words
         self.assertIn("'. Only this block, only in this preset. Everything else keeps its look.'", body)
         self.assertIn("'. Every block in this preset that has no look of its own.'", body)
-        # Save for the Floor belongs to the defaults: the only looks the Floor reads
-        defaults = body[body.index("if (lookScope === 'defaults') {"):body.index("} else if (!presetKey()) {")]
-        self.assertIn("save.onclick = () => ask('lookSave');", defaults)
-        self.assertEqual(body.count("ask('lookSave')"), 1)
+        # no Save for the Floor (look sync stage 1): the defaults go with the look, at once or when HX Edit closes
+        self.assertNotIn('lookSave', body)
         # under the chain the frame's card is the block on its scene; the old grid of kinds and its strip are gone
         self.assertIn("card.replaceChildren(head, lookStage(false),", body)
         self.assertIn("$('tool').classList.toggle('look', half === 'look');", page)
@@ -592,7 +591,7 @@ class FloorLookTests(unittest.TestCase):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         action = launcher[launcher.index('            def workbench_action(name, value):'):launcher.index('            if focus is not None:\n                focus.on_action')]
         self.assertIn('changed = workbench.changed_look(value, nam_catalog.load_settings())', action)
-        self.assertIn('Thread(target=focus_look_save, args=(workbench,), daemon=True).start()', action)
+        self.assertNotIn('lookSave', action)
         self.assertIn('workbench.show_look(nam_catalog.load_settings())', launcher[launcher.index('def workbench_show():'):launcher.index('def workbench_mode(')])
 
     def test_a_look_change_from_the_workbench_is_the_same_check(self):
@@ -1593,7 +1592,7 @@ class WiringTests(unittest.TestCase):
             self.assertIn(script, page)
         import re
         asked = set(re.findall(r"(?:ask|chainAsk|askUndo)\('([a-zA-Z]+)'", page + (ROOT / 'pane_controls.js').read_text(encoding='utf-8')))
-        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'lookSave', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'setlist', 'clear', 'layout', 'scenePin', 'endpoint', 'floor'})
+        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'setlist', 'clear', 'layout', 'scenePin', 'endpoint', 'floor'})
 
     def test_the_menu_is_the_logo_and_holds_the_layout_and_hx_edits_menu_bar(self):
         # Batch 1 (Nick, 2026-11-23): the app icon top left opens the menu, the "Unbound" button is gone, and the menu

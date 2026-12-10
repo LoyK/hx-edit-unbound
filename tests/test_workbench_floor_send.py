@@ -530,6 +530,26 @@ class PacksStateTests(unittest.TestCase):
         self.floor_has({}, names='helix')
         self.assertEqual(self.state(self.named)['notes'], ['names'])     # (said under another sentence)
 
+    def test_hx_edit_follows_the_floors_gear_and_the_choice_waits(self):
+        # look sync, stage 1: the Floor has real gear with logos and real names; the library wants Helix names and 3D
+        self.floor_has(self.named, names='real')
+        state = self.state({})
+        self.assertEqual((state['follow']['names'], state['follow']['pictures']), ('real', 'named'))
+        self.assertEqual({w['what']: w['why'] for w in state['follow']['waiting']}, {'names': 'firmware', 'pictures': 'send'})
+        self.assertEqual(state['choice'], 'helix-3d')                                   # (the library's own choice is kept)
+        self.assertEqual(state['headline']['key'], 'floor-ahead')
+        # the Floor has 3D renders, the library wants real gear: HX Edit shows the 3D renders
+        self.floor_has({}, names='real')
+        state = self.state(self.named)
+        self.assertEqual((state['follow']['pictures'], state['headline']['key']), ('3d', 'gear-behind'))
+        # the Floor has a pack this PC hasn't: 3D renders, and the pack is what is needed to match
+        self.floor_has(self.named, names='real', gear={'base': '3d', 'overlay': {'id': 'real-gear', 'variant': 'plain'}})
+        state = self.state(self.named)
+        self.assertEqual((state['follow']['pictures'], state['follow']['missing']), ('3d', 'plain'))
+        # an old firmware that does not say its names: the names stay the library's
+        self.floor_has(self.named, names=None)
+        self.assertEqual(self.state({})['follow']['follows'], {'names': False, 'pictures': True})
+
     def test_a_chosen_pack_that_is_not_here_is_downloaded_first(self):
         plain = {'realNames': True, 'showGearAs': 'real-plain'}
         self.floor_has(plain)
@@ -1245,9 +1265,9 @@ class WiringTests(unittest.TestCase):
         self.assertIn('floor_send.FloorActions(library, say=say, post=post)', launcher)
         self.assertIn("floor_ask(value, workbench_on[0] and not focus_on[0])", launcher)
         self.assertIn("floor_ask(value, focus is not None and focus_on[0])", launcher)
-        ask = launcher[launcher.index('            def floor_ask(value, shown):'):launcher.index('            def focus_look_save(')]
+        ask = launcher[launcher.index('            def floor_ask(value, shown):'):launcher.index('            def pane_request(')]
         for piece in ('checked_floor_ask(value)', "if do in ('send', 'apply', 'check'):", 'actions.hand_over(do)',
-                      'if actions.use(argument):', 'meter.set_real_names(nam_catalog.real_names_on())',
+                      'if actions.use(argument):', 'meter.set_real_names(names_real())',
                       'workbench.show_options(menu_options())', 'actions.art_get(argument)', 'actions.art_stop()', 'floor_refresh()'):
             self.assertIn(piece, ask)
         self.assertIn('return [view for view in (workbench, focus) if view is not None]', launcher)
@@ -1312,6 +1332,49 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                                     'last': {'at': 1.7e9, 'why': None}}}, **more)
 
     BEHIND = {'key': 'behind', 'tone': 'wait', 'why': 'gear-behind', 'slots': [], 'scenes': 0}
+
+    def test_following_the_floor_the_words_say_what_hx_edit_shows(self):
+        # look sync, stage 1 (floor_send.gear_shown): HX Edit shows the Floor's gear, the choice waits for a picture update
+        follow = {'names': 'real', 'pictures': 'named', 'follows': {'names': True, 'pictures': True}, 'missing': None,
+                  'waiting': [{'what': 'pictures'}], 'next_start': ['pictures']}
+        ahead = dict(self.BEHIND, why='floor-ahead')
+        drawn = self.draw(self.state('floor-ahead', ahead, headline={'floor': 'named'}, choice='real-3d', follow=follow,
+                                     sends={'minutes': 40}))
+        self.assertIn('Your Floor shows Real gear · with logos, so HX Edit does too.', drawn['text'])
+        self.assertIn('Show gear as is Real names · 3D: it needs a picture update, about 40 min.', drawn['text'])
+        self.assertIn('HX Edit will match your Floor at its next start.', drawn['text'])
+        self.assertIn('HX Edit shows gear the way your Floor has it. Your choice here waits until the Floor gets it.', drawn['text'])
+        self.assertIn('Choose Real gear · with logos', drawn['buttons'])
+        self.assertEqual(drawn['chip'], 'Show gear as waits · needs a picture update Art packs')
+        # the Floor's pack is not on this PC: 3D renders, and the download that makes them match
+        drawn = self.draw(self.state('floor-ahead', ahead, headline={'floor': 'named'}, choice='real-3d',
+                                     follow=dict(follow, pictures='3d', missing='named')))
+        self.assertIn('Your Floor shows Real gear · with logos. This PC doesn’t have that pack.', drawn['text'])
+        self.assertIn('HX Edit shows 3D renders until you download it.', drawn['text'])
+        self.assertIn('Download Real gear · with logos', drawn['buttons'])
+        # the Floor has 3D renders, the choice real gear
+        drawn = self.draw(self.state('gear-behind', self.BEHIND, headline={'now': 'named', 'floor': '3d'},
+                                     follow=dict(follow, pictures='3d', next_start=[])))
+        self.assertIn('Your Floor shows 3D renders, so HX Edit does too.', drawn['text'])
+        self.assertIn('Show gear as is Real gear · with logos: it needs a picture update.', drawn['text'])
+        self.assertNotIn('next start', drawn['text'])
+        # the names: the firmware's, said so
+        drawn = self.draw(self.state('names', {'key': 'in-step', 'tone': 'ok'}, headline={'floor': 'helix'}, follow=dict(follow, names='helix')))
+        self.assertIn('Your Floor was built with Helix names, so HX Edit shows them too.', drawn['text'])
+        self.assertIn('Show gear as wants real names. Those come with the firmware', drawn['text'])
+        # a chosen pack not here while the Floor already has it
+        drawn = self.draw(self.state('need-download', dict(self.BEHIND, why='need-download'), headline={'variant': 'named'},
+                                     follow=dict(follow, pictures='3d', missing='named')))
+        self.assertIn('Until then HX Edit shows 3D renders. Your Floor already has them: download the pack', drawn['text'])
+        self.assertNotIn('under real names', drawn['text'])
+
+    def test_each_tab_says_what_it_changes_on_the_floor(self):
+        notes = run_js_source(self.source(), "[['block', null], ['preset', {live: true}], ['preset', {live: false}], "
+                              "['defaults', {live: true}], ['defaults', null], ['packs', null]].map(([t, s]) => P.tabNote(t, s))")
+        self.assertEqual(notes, ['Only in HX Edit for now. Your Floor shows the preset’s look or the default.',
+                                 'On your Floor at once. It stays there even if you don’t save the preset.',
+                                 'On your Floor when HX Edit closes. It stays there even if you don’t save the preset.',
+                                 'On your Floor at once.', 'On your Floor when HX Edit closes.', ''])
 
     def test_each_sentence_has_at_most_one_primary_button(self):
         cases = {

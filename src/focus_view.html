@@ -17,7 +17,7 @@
   (another model for the block: {dsp, id, symbol}), "capture" (a capture on the Floor: {dsp, id, slot}),
   "snapshot" (recall one: its place, 0 = snapshot 1), "preset" ("previous", "next" or a number of the list
   it was given), "undo" / "redo" (HX Edit's own), "look" (one change of the look: a block's or the preset's own, or a
-  default; focus_view.look_change has the shapes) and "lookSave" (write the file the Floor reads).
+  default; focus_view.look_change has the shapes).
   {type: "look", look} brings the looks back as they are kept: the page draws only from that.
   The page has HX Edit's toolbar under it, so it carries its own: preset, snapshot, undo, the DSP meters.
   The layout keeps to what the Floor's own Focus View draws: title on top, the gear standing in its
@@ -309,7 +309,6 @@
   .linkish:hover { color: var(--ink); }
   .look > footer { display: flex; align-items: center; gap: 14px; padding: 12px 22px 14px 24px; box-shadow: 0 -1px 0 rgb(255 255 255 / .1); }
   .look > footer p { margin: 0; flex: 1; font-size: 12.5px; line-height: 1.35; color: var(--dim); }
-  .save { height: 34px; padding: 0 14px; border-radius: 17px; font-size: 14px; background: #f3f1ea; color: #111; white-space: nowrap; }
   .app.looking .floor { right: 456px; }
 
   .hint { position: absolute; left: 50%; top: 46%; translate: -50% -50%; z-index: 2; text-align: center; font-size: 19px; color: var(--dim);
@@ -474,7 +473,7 @@
         <button role="tab" data-tab="block">This block</button><button role="tab" data-tab="preset">This preset</button><button role="tab" data-tab="defaults">Defaults</button><span class="div"></span><button role="tab" data-tab="packs">Art packs</button>
       </div>
       <div class="pane" id="lookPane"></div>
-      <footer><p id="lookNote"></p><button class="save" id="lookSave">Save for the Floor</button></footer>
+      <footer><p id="lookNote"></p></footer>
     </aside>
 
     <aside class="picker" id="picker" aria-label="Choose" inert>
@@ -1030,9 +1029,7 @@ function drawLook(force) {
   $('look').classList.toggle('packs', lookTab === 'packs');
   if (lookTab === 'block') lookBlockTab(pane, block); else if (lookTab === 'preset') lookPresetTab(pane, block);
   else if (lookTab === 'packs') pane.append(packsBox.el); else lookDefaultsTab(pane);
-  $('lookNote').textContent = presetKey() && presetLook()
-    ? "This preset's look shows here, and on the Floor once HX Edit closes."
-    : 'Save writes the defaults to the file the Floor reads at its next picture update.';
+  lookNote();
   pane.scrollTop = keep;
   if (typing) { const search = pane.querySelector('input[type=search]'); if (search) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); } }
 }
@@ -1204,7 +1201,6 @@ $('captureButton').onclick = () => picking === 'capture' ? closePicker() : openP
 $('pickerClose').onclick = closePicker;
 $('lookButton').onclick = () => lookOpen ? closeLook() : openLook();
 $('lookClose').onclick = closeLook;
-$('lookSave').onclick = () => ask('lookSave');
 // Art packs (floor_packs.js, the same as every Floor look's): the fourth tab, and its one line in the header (up to date,
 // look changed: Apply now, behind). One state from the launcher, {type: "floor"}; clicks go back as "floor".
 const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
@@ -1213,10 +1209,15 @@ const floorChip = FloorPacks.FloorChip(floorAsk, {openPacks: () => { lookTab = '
 const packsDot = document.createElement('span'); packsDot.className = 'ap-tabdot'; packsDot.hidden = true;
 document.querySelector('.scope [data-tab=packs]').append(packsDot);
 $('lookChip').replaceWith(floorChip.el); floorChip.el.id = 'lookChip';
+let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
+  floorNow = floor;
   packsBox.set(floor); floorChip.set(floor);
   packsDot.hidden = !FloorPacks.tabDot(floor);
+  lookNote();
 }
+// What the open tab changes on the Floor, with the live look on or off (floor_packs.js tabNote has the words)
+function lookNote() { $('lookNote').textContent = FloorPacks.tabNote(lookTab, floorNow); }
 // (a row left open on a tab is closed when the tab is left: coming back, the tab reads from the top again)
 document.querySelectorAll('.scope button').forEach(tab => { tab.onclick = () => { lookTab = tab.dataset.tab; lookKind = null; drawLook(true); }; });
 $('pickerSearch').oninput = () => { fillPicker(); $('pickerRows').scrollTop = 0; };

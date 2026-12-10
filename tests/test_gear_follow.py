@@ -86,7 +86,6 @@ class FollowTests(unittest.TestCase):
         out = follow('real-named', {'names': 'helix', 'pictures': 'named'}, BOTH)
         self.assertEqual((out['names'], out['pictures']), ('helix', 'named'))
         self.assertEqual(self.waiting(out), {'names': ('real', 'helix', 'firmware')})
-        self.assertIsNone(gear_follow.shown_choice(out['names'], out['pictures']))      # (no Show gear as says that)
 
     def test_a_floor_pack_this_pc_lacks_keeps_the_3d_renders_and_says_so(self):
         # the test library: its art\\real-gear is empty, the Floor has real gear with logos
@@ -116,7 +115,6 @@ class FollowTests(unittest.TestCase):
         self.assertEqual(gear_follow.differs({'names': 'real', 'pictures': '3d'}, {'names': 'helix', 'pictures': '3d'}), ['names'])
         self.assertEqual(gear_follow.differs({'names': 'real', 'pictures': 'named'}, {'names': 'real', 'pictures': 'named'}), [])
         self.assertEqual(gear_follow.differs(None, {'names': 'real'}), [])
-        self.assertEqual([gear_follow.shown_choice(n, p) for n, p in WANTS.values()], list(WANTS))
 
 
 class FloorSideTests(unittest.TestCase):

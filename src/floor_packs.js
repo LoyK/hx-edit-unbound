@@ -345,8 +345,14 @@
 
     // Show gear as: four choices, one setting (the names and the pictures together)
     const picked = local.choice || choice;          // (a click shows at once; the launcher's state follows)
+    // (following the Floor: the choice waits only where it differs, gear_follow's waiting: pictures for a send, names
+    // for a firmware)
+    const waits = new Set(((fo && fo.waiting) || []).map(w => w.what));
+    const waitsFor = waits.has('pictures') && waits.has('names') ? ' Your choice here waits for a picture update and a firmware with those names.'
+                   : waits.has('pictures') ? ' Your choice here waits for a picture update.'
+                   : waits.has('names') ? ' Your choice here waits for a firmware with those names.' : '';
     const choiceView = {options: CHOICES.map(([id, label]) => ({id, label, on: id === picked})),
-                        hint: follows('names') || follows('pictures') ? 'HX Edit shows gear the way your Floor has it. Your choice here waits until the Floor gets it.'
+                        hint: follows('names') || follows('pictures') ? 'HX Edit shows gear the way your Floor has it.' + waitsFor
                             : local.changed ? 'HX Edit shows the new names and pictures the next time it starts.' : 'One choice for names and pictures, in HX Edit and on the Floor.'};
 
     // The table

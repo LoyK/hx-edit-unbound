@@ -59,14 +59,6 @@ def follow(choice, floor, packs_here):
     return out
 
 
-def shown_choice(names, pictures):
-    """The Show gear as choice that matches what is shown, or None for Helix names with real-gear pictures (a Floor
-    built with Helix names that was sent real gear: no choice says that)."""
-    if names == 'helix':
-        return 'helix-3d' if pictures == '3d' else None
-    return 'real-3d' if pictures == '3d' else 'real-' + pictures
-
-
 def differs(shown, copy):
     """The parts ("names", "pictures") where what HX Edit should show differs from what its copy was prepared with."""
     if not isinstance(shown, dict) or not isinstance(copy, dict):

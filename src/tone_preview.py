@@ -1507,8 +1507,8 @@ class TonePreview:
             return floor().state(fresh=not (floor().art or {}).get('running'))
 
         def look_open():
-            # The Floor look page (HX Unbound menu): each capture slot's picture and the backgrounds, saved to the
-            # file the Floor's picture tool reads. Its own window, like Level.
+            # The Floor look page (HX Unbound menu): each capture slot's picture and the backgrounds, which go to the
+            # Floor with the look (the live look, else when HX Edit closes). Its own window, like Level.
             nonlocal look_page, level_page, library
             if not look_page:
                 browser.send('chrome', targetBar=False, title='Floor look · HX Unbound')
@@ -1519,7 +1519,7 @@ class TonePreview:
                 library = True
                 show_card()          # the page's library rows: a capture's picture is chosen on its library row
             library_visibility()
-            status('Floor look: the pictures and backgrounds Focus View shows. Save writes the file for the Floor.')
+            status('Floor look: the pictures and backgrounds Focus View shows.')
 
         def look_assign(choice):
             import floor_store
@@ -1531,7 +1531,8 @@ class TonePreview:
                 look['assign'] = floor_store.assignment(choice, [scene['id'] for scene in floor_store.scenes()])
             save_setting('floorLook', look)
             status(('Backgrounds changed.' if choice is not None else 'Backgrounds back to the defaults.') +
-                   ' On your Floor at once with the live look, else when HX Edit closes.')
+                   # (this page's Floor actions don't run the live look, so it can't say which: both, without the term)
+                   ' On your Floor at once while HX Edit shares its Floor link, else when HX Edit closes.')
 
         def level_open():
             # The Level page: the current preset, after putting right a measurement cut short. It is a

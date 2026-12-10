@@ -1343,7 +1343,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         self.assertIn('Your Floor shows Real gear · with logos, so HX Edit does too.', drawn['text'])
         self.assertIn('Show gear as is Real names · 3D: it needs a picture update, about 40 min.', drawn['text'])
         self.assertIn('HX Edit will match your Floor at its next start.', drawn['text'])
-        self.assertIn('HX Edit shows gear the way your Floor has it. Your choice here waits until the Floor gets it.', drawn['text'])
+        self.assertIn('HX Edit shows gear the way your Floor has it. Your choice here waits for a picture update.', drawn['text'])
         self.assertIn('Choose Real gear · with logos', drawn['buttons'])
         self.assertEqual(drawn['chip'], 'Show gear as waits · needs a picture update Art packs')
         # the Floor's pack is not on this PC: 3D renders, and the download that makes them match
@@ -1367,6 +1367,21 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                                      follow=dict(follow, pictures='3d', missing='named')))
         self.assertIn('Until then HX Edit shows 3D renders. Your Floor already has them: download the pack', drawn['text'])
         self.assertNotIn('under real names', drawn['text'])
+
+    def test_the_show_gear_as_hint_says_a_choice_waits_only_when_it_does(self):
+        follow = {'names': 'real', 'pictures': 'named', 'follows': {'names': True, 'pictures': True}, 'missing': None,
+                  'waiting': [], 'next_start': []}
+        same = 'HX Edit shows gear the way your Floor has it.'
+        for waiting, words in (([], same),
+                               ([{'what': 'names'}], same + ' Your choice here waits for a firmware with those names.'),
+                               ([{'what': 'pictures'}, {'what': 'names'}],
+                                same + ' Your choice here waits for a picture update and a firmware with those names.')):
+            with self.subTest(waiting=waiting):
+                drawn = self.draw(self.state('in-step', {'key': 'in-step', 'tone': 'ok'}, choice='real-named',
+                                             follow=dict(follow, waiting=waiting)))
+                self.assertIn(words, drawn['text'])
+                if not waiting:
+                    self.assertNotIn('Your choice here waits', drawn['text'])
 
     def test_each_tab_says_what_it_changes_on_the_floor(self):
         notes = run_js_source(self.source(), "[['block', null], ['preset', {live: true}], ['preset', {live: false}], "

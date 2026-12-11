@@ -300,9 +300,10 @@ def preset_looks(settings=None):
 DRAFT_KEY = 'presetLookDraft'
 
 
-def look_draft(settings=None):
-    """(key, the draft's look or None) of the draft kept, or None with none."""
-    found = (settings or {}).get(DRAFT_KEY)
+def look_draft(settings=None, name=DRAFT_KEY):
+    """(key, the draft's look or None) of the draft kept, or None with none. (name=PARKED_KEY: the parked one,
+    look_follow)"""
+    found = (settings or {}).get(name)
     if not isinstance(found, dict):
         return None
     key = _preset_key(found.get('key'))
@@ -349,8 +350,13 @@ def draft_change(settings, change, preset, scenes, pictures, models):
     if LOOKS_KEY not in keys:
         return {}
     key = f"{preset['setlist']}:{preset['number']}"
-    return {DRAFT_KEY: _draft(key, keys[LOOKS_KEY].get(key), preset_looks(settings).get(key), assignment(settings),
+    made = {DRAFT_KEY: _draft(key, keys[LOOKS_KEY].get(key), preset_looks(settings).get(key), assignment(settings),
                               scenes, models)}
+    # (a new draft while one is parked by HX Edit's Undo: its new mark ends what HX Edit could redo, so the parked one
+    # can't come back: look_follow)
+    if made[DRAFT_KEY] is not None and look_draft(settings, PARKED_KEY) is not None:
+        made[PARKED_KEY] = None
+    return made
 
 
 def draft_saved(settings, key, name=None):
@@ -396,6 +402,34 @@ def look_mark_step(before, after, state=None):
     return None
 
 
+# ---- look sync: HX Edit's Undo and Redo drive the look ("lookMarksPreset", docs/LIVE_LOOK.md section 11) ----------
+# settings.json "presetLookParked": the draft as {"key", "look"} while HX Edit's Undo has taken its mark back. It is not
+# shown (shown_looks: the saved look is, on the Floor's screen too) and not saved; HX Edit's Redo of the mark brings it
+# back as the draft. A new edit (HX Edit then has nothing to redo), a new draft, a save, a discard, another preset, the
+# close and the next start drop it.
+PARKED_KEY = 'presetLookParked'
+
+
+def look_follow(settings, event, key):
+    """focus_view.js's lookFollow (what HX Edit's Undo or Redo did to the look mark of preset key) -> the settings.json
+    keys to save ({}: nothing to do):
+    - "park": the mark undone: the draft of that preset is parked (the saved look shown again);
+    - "restore": the mark redone: the parked draft is the draft again (shown again), only with no draft made since;
+    - "drop": the mark can't be redone any more: the parked draft is dropped."""
+    settings = settings if isinstance(settings, dict) else {}
+    key = _preset_key(key)
+    if settings.get(LOOK_MARK_KEY) is not True or key is None:
+        return {}
+    draft, parked = look_draft(settings), look_draft(settings, PARKED_KEY)
+    if event == 'park' and draft is not None and draft[0] == key:
+        return {DRAFT_KEY: None, PARKED_KEY: {'key': key, 'look': settings[DRAFT_KEY].get('look')}}
+    if event == 'restore' and parked is not None and parked[0] == key and draft is None:
+        return {DRAFT_KEY: {'key': key, 'look': settings[PARKED_KEY].get('look')}, PARKED_KEY: None}
+    if event == 'drop' and parked is not None:
+        return {PARKED_KEY: None}
+    return {}
+
+
 def draft_round(settings, payload, loaded):
     """nam_view.js's presetRound (its look round, docs/LIVE_LOOK.md section 11) against the draft -> (the settings.json
     keys to save, or None: nothing to do; the preset loaded now, as the launcher knows it). loaded: the preset loaded
@@ -410,16 +444,19 @@ def draft_round(settings, payload, loaded):
         return None, loaded
     now = _preset_key(payload.get('to') if kind == 'discard' else payload.get('key'))
     after = now or (None if kind == 'discard' else loaded)
+    # (a draft parked by HX Edit's Undo, look_follow: never outlives a save, a discard or its preset)
+    parked = look_draft(settings, PARKED_KEY)
+    unpark = {PARKED_KEY: None} if parked is not None and (kind != 'loaded' or (now is not None and now != parked[0])) else {}
     draft = look_draft(settings)
     if draft is None:
-        return None, after
+        return unpark or None, after
     if kind == 'save':
         if loaded == draft[0] and payload.get('from') == draft[0]:
-            return draft_saved(settings, now or draft[0], payload.get('name')), after
-        return {DRAFT_KEY: None}, after
+            return {**draft_saved(settings, now or draft[0], payload.get('name')), **unpark}, after
+        return {DRAFT_KEY: None, **unpark}, after
     if kind == 'discard' or (now is not None and now != draft[0]):
-        return {DRAFT_KEY: None}, after
-    return None, after
+        return {DRAFT_KEY: None, **unpark}, after
+    return unpark or None, after
 
 
 def _kind_scene(assign, kind, scenes):

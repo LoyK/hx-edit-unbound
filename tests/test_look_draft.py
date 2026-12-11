@@ -454,5 +454,119 @@ class LookMarkTests(unittest.TestCase):
         self.assertIn('focus_view.look_mark_step(before, nam_catalog.load_settings(), view.state)', launcher)
 
 
+
+class LookFollowTests(unittest.TestCase):
+    """HX Edit's Undo and Redo drive the look ("lookMarksPreset"): the mark undone parks the draft (the saved look shown
+    again), redone brings it back; a new edit, a new draft, a save, a discard, another preset, the close and the start
+    drop it. No mark is made or taken back on the way."""
+
+    PARKED = focus_view.PARKED_KEY
+    LOOK = dict(SAVED, scene='dusk')
+
+    def settings(self, **more):
+        return dict({'lookMarksPreset': True, LOOKS_KEY: {'0:5': SAVED}}, **more)
+
+    def drafted(self):
+        return self.settings(**draft(self.LOOK))
+
+    def parked(self, key='0:5', look=None):
+        return self.settings(**{self.PARKED: {'key': key, 'look': look or self.LOOK}})
+
+    def test_undo_parks_and_redo_restores(self):
+        settings = self.drafted()
+        keys = focus_view.look_follow(settings, 'park', '0:5')
+        self.assertEqual(keys, {DRAFT_KEY: None, self.PARKED: {'key': '0:5', 'look': self.LOOK}})
+        settings.update(keys)
+        self.assertEqual(focus_view.shown_looks(settings)['0:5']['scene'], 'studio')     # (the saved look shown)
+        self.assertIsNone(focus_view.look_draft(settings))                                # (not a draft)
+        self.assertEqual(focus_view.look_draft(settings, self.PARKED), ('0:5', self.LOOK))
+        keys = focus_view.look_follow(settings, 'restore', '0:5')
+        self.assertEqual(keys, {DRAFT_KEY: {'key': '0:5', 'look': self.LOOK}, self.PARKED: None})
+        settings.update(keys)
+        self.assertEqual(focus_view.shown_looks(settings)['0:5']['scene'], 'dusk')
+
+    def test_a_look_taken_off_parks_too(self):
+        settings = self.settings(**draft(None))
+        keys = focus_view.look_follow(settings, 'park', '0:5')
+        self.assertEqual(keys, {DRAFT_KEY: None, self.PARKED: {'key': '0:5', 'look': None}})
+        settings.update(keys)
+        self.assertEqual(focus_view.look_draft(settings, self.PARKED), ('0:5', None))
+        self.assertEqual(focus_view.look_follow(settings, 'restore', '0:5')[DRAFT_KEY], {'key': '0:5', 'look': None})
+
+    def test_what_does_not_fit_does_nothing(self):
+        self.assertEqual(focus_view.look_follow(dict(self.drafted(), lookMarksPreset=False), 'park', '0:5'), {})
+        self.assertEqual(focus_view.look_follow(self.drafted(), 'park', '0:6'), {})          # (another preset's)
+        self.assertEqual(focus_view.look_follow(self.drafted(), 'park', 'x'), {})
+        self.assertEqual(focus_view.look_follow(self.settings(), 'park', '0:5'), {})          # (no draft)
+        self.assertEqual(focus_view.look_follow(self.drafted(), 'restore', '0:5'), {})        # (nothing parked)
+        both = dict(self.parked(), **draft(self.LOOK))
+        self.assertEqual(focus_view.look_follow(both, 'restore', '0:5'), {})                  # (a draft made since)
+        self.assertEqual(focus_view.look_follow(self.parked(), 'restore', '0:6'), {})
+        self.assertEqual(focus_view.look_follow(self.parked(), 'other', '0:5'), {})
+
+    def test_drop(self):
+        self.assertEqual(focus_view.look_follow(self.parked(), 'drop', '0:5'), {self.PARKED: None})
+        self.assertEqual(focus_view.look_follow(self.settings(), 'drop', '0:5'), {})
+
+    def test_a_new_draft_drops_the_parked_one(self):
+        keys = focus_view.draft_change(self.parked(), change(scene='aurora'), PRESET, SCENES, {}, MODELS)
+        self.assertEqual(keys[DRAFT_KEY]['look']['scene'], 'aurora')
+        self.assertIsNone(keys[self.PARKED])
+        # (a change that leaves no draft keeps it: HX Edit can still redo the mark)
+        keys = focus_view.draft_change(self.parked(), change(scene='studio'), PRESET, SCENES, {}, MODELS)
+        self.assertNotIn(self.PARKED, keys)
+
+    def test_the_rounds_drop_it(self):
+        parked = self.parked()
+        self.assertEqual(focus_view.draft_round(parked, {'kind': 'save', 'key': '0:5', 'from': '0:5'}, '0:5'),
+                         ({self.PARKED: None}, '0:5'))
+        self.assertEqual(focus_view.draft_round(parked, {'kind': 'discard', 'from': '0:5', 'to': '0:6'}, '0:5'),
+                         ({self.PARKED: None}, '0:6'))
+        self.assertEqual(focus_view.draft_round(parked, {'kind': 'loaded', 'key': '0:6'}, '0:5'), ({self.PARKED: None}, '0:6'))
+        self.assertEqual(focus_view.draft_round(parked, {'kind': 'loaded', 'key': '0:5'}, '0:5'), (None, '0:5'))
+        # (with a draft of its own as well: both handled)
+        both = dict(parked, **draft(self.LOOK))
+        self.assertEqual(focus_view.draft_round(both, {'kind': 'discard', 'from': '0:5', 'to': '0:6'}, '0:5'),
+                         ({DRAFT_KEY: None, self.PARKED: None}, '0:6'))
+        saved, _ = focus_view.draft_round(both, {'kind': 'save', 'key': '0:5', 'from': '0:5'}, '0:5')
+        self.assertEqual((saved[LOOKS_KEY]['0:5']['scene'], saved[DRAFT_KEY], saved[self.PARKED]), ('dusk', None, None))
+
+    def test_follow_from_undo_and_redo(self):
+        source = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+        piece = source[source.index('function focusLookUnmark('):source.index('// FOCUS_LOOK_LATE_MS')]
+        mark = {'key': '0:5', 'at': 7, 'from': 6, 'parked': False}
+        parked = dict(mark, parked=True)
+        cases = [[mark, 'undo', 7, 6], [mark, 'undo', 7, 7],      # (the mark undone: park; an Undo that did nothing)
+                 [mark, 'undo', 8, 7], [mark, 'redo', 6, 7],      # (a later step undone; a Redo while not parked)
+                 [parked, 'redo', 6, 7], [parked, 'redo', 5, 6],  # (the mark redone: restore; an earlier step redone)
+                 [parked, 'undo', 6, 5], [None, 'undo', 7, 6], [mark, 'undo', None, 6],
+                 [{'key': '0:5', 'at': 0, 'from': 32, 'parked': False}, 'undo', 0, 32]]   # (the ring come round)
+        self.assertEqual(run_js_source(piece, f'{json.dumps(cases)}.map(c => focusLookFollow(...c))'),
+                         ['park', None, None, None, 'restore', None, None, None, None, 'park'])
+        cases = [[mark, '0:5', True], [mark, '0:5', False], [parked, '0:5', True], [parked, '0:5', False],
+                 [parked, '0:5', None], [mark, '0:6', True], [parked, '0:6', True], [parked, None, False], [None, '0:5', False]]
+        self.assertEqual(run_js_source(piece, f'{json.dumps(cases)}.map(c => focusLookForget(...c))'),
+                         [None, None, None, 'drop', None, 'forget', 'drop', 'drop', None])
+
+    def test_wiring(self):
+        view = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+        hooks = view[view.index('  function followUndo() {'):view.index('  function lookMarkCommand(command) {')]
+        self.assertIn("[['undo', 0x51aaf0], ['redo', 0x514bb0]]", hooks)
+        self.assertIn('focusLookFollow(lookMark, what, this.from, to)', hooks)
+        self.assertNotRegex(hooks, r'targetBinding\.(undo|redo|clearUndo|markChanged)')    # (nothing done to HX Edit)
+        mark = view[view.index('  function lookMarkCommand(command) {'):view.index('  const RENAME_PRESET_MS')]
+        self.assertIn('followUndo();', mark)                                                # (hooked at the first mark)
+        self.assertIn("send({type: 'lookFollow', event, key: lookMark.key});", view)
+        self.assertIn('focusLookForget(lookMark, state.preset ?', view)
+        launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8').replace('\r\n', '\n')
+        follow = launcher[launcher.index('            def follow_look(payload):'):launcher.index('            def mark_look(view, before):')]
+        self.assertIn("focus_view.look_follow(nam_catalog.load_settings(), event, payload.get('key'))", follow)
+        self.assertIn('floor_live_change()', follow)
+        self.assertNotIn('mark_look', follow.replace('mark_look is not run', ''))
+        self.assertNotIn('focusCommand', follow)
+        self.assertIn("if navigation and payload.get('type') == 'lookFollow':", launcher)
+        close = launcher[launcher.index('def drop_look_draft(why):'):launcher.index('def start_gear(')]
+        self.assertIn('nam_catalog.save_setting(focus_view.PARKED_KEY, None)', close)
+
 if __name__ == '__main__':
     unittest.main()

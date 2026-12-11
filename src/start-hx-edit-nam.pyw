@@ -674,14 +674,34 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     return
                 for key, kept in changed.items():
                     nam_catalog.save_setting(key, kept)
-                trace({'type': 'lookDraft', 'event': 'saved' if focus_view.LOOKS_KEY in changed else 'dropped',
-                       'round': payload.get('kind'), 'key': draft[0], 'to': payload.get('key') or payload.get('to'),
-                       'from': payload.get('from')})
+                trace({'type': 'lookDraft', 'event': 'saved' if focus_view.LOOKS_KEY in changed else
+                       'dropped' if focus_view.DRAFT_KEY in changed else 'unparked',
+                       'round': payload.get('kind'), 'key': draft[0] if draft else None,
+                       'to': payload.get('key') or payload.get('to'), 'from': payload.get('from')})
                 for view in (focus, workbench):
                     if view is not None:
                         view.show_look(nam_catalog.load_settings())
                 floor_refresh()
                 floor_live_change()
+            def follow_look(payload):
+                # Look sync, "lookMarksPreset" (docs/LIVE_LOOK.md section 11): HX Edit's Undo and Redo drive the look.
+                # focus_view.js's lookFollow says what they did to the look mark: undone ("park": the draft is parked,
+                # the saved look shown again, on the Floor's screen too), redone ("restore": the parked draft back) or
+                # gone from what HX Edit can redo ("drop"). No mark is made or taken back here (mark_look is not run).
+                import focus_view
+                event = payload.get('event')
+                changed = focus_view.look_follow(nam_catalog.load_settings(), event, payload.get('key'))
+                trace({'type': 'lookDraft', 'event': 'follow', 'follow': event, 'key': payload.get('key'), 'done': bool(changed)})
+                if not changed:
+                    return
+                for key, kept in changed.items():
+                    nam_catalog.save_setting(key, kept)
+                if focus_view.DRAFT_KEY in changed:
+                    for view in (focus, workbench):
+                        if view is not None:
+                            view.show_look(nam_catalog.load_settings())
+                    floor_refresh()
+                    floor_live_change()
             def mark_look(view, before):
                 # Look sync, a live try (settings.json "lookMarksPreset", off by default; docs/LIVE_LOOK.md section
                 # 11): a look draft made marks the preset changed in HX Edit (one undo step that changes nothing), a
@@ -1218,6 +1238,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     preset_round(payload)
                 except Exception as error:      # (the look only: never the session)
                     trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
+            if navigation and payload.get('type') == 'lookFollow':
+                # (HX Edit's Undo or Redo of a look mark: the draft parked, back, or dropped, follow_look)
+                try:
+                    follow_look(payload)
+                except Exception as error:      # (the look only: never the session)
+                    trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
             if payload.get('type') == 'versionRound':
                 # (version slots at save time: what a save or a discard cleared, or kept and why, said on the page)
                 trace({key: payload.get(key) for key in ('type', 'stage', 'kind', 'cleared', 'kept', 'slot', 'round', 'error')})
@@ -1371,9 +1397,13 @@ def drop_look_draft(why):
     try:
         import focus_view
         import nam_catalog
-        if focus_view.look_draft(nam_catalog.load_settings()) is not None:
+        settings = nam_catalog.load_settings()
+        if focus_view.look_draft(settings) is not None:
             nam_catalog.save_setting(focus_view.DRAFT_KEY, None)
             trace({'type': 'lookDraft', 'event': 'dropped', 'round': why})
+        if focus_view.look_draft(settings, focus_view.PARKED_KEY) is not None:     # (one parked by HX Edit's Undo)
+            nam_catalog.save_setting(focus_view.PARKED_KEY, None)
+            trace({'type': 'lookDraft', 'event': 'unparked', 'round': why})
     except Exception as error:                  # (a convenience: never a failed launch)
         trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
 

@@ -412,7 +412,7 @@ function installTargetBinding(options = {}) {
     return true;
   }
   function markChanged(editor) {
-    // Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", off by default: a live try): a look
+    // Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", on unless false): a look
     // change alone leaves the preset unchanged in HX Edit, whose Save, yellow dot and Undo follow its undo history
     // (live 2026-12-10: undo position 0 greyed, 1 after a knob nudge lit, Ctrl+Z back to 0 greyed again). One EMPTY
     // undo step: HX Edit's own undo open (+0xd4, 0x4ffa80, as setValues uses it: with the top bit it puts a group

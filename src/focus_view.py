@@ -378,8 +378,14 @@ def draft_saved(settings, key, name=None):
 LOOK_MARK_KEY = 'lookMarksPreset'
 
 
+def look_marks_on(settings):
+    """Look sync stage 2 (on by default since 2026-12-11, live try of 82b5c0a): a look change marks the preset
+    changed in HX Edit and HX Edit's Undo and Redo drive the look. settings.json "lookMarksPreset": false turns it off."""
+    return isinstance(settings, dict) and settings.get(LOOK_MARK_KEY) is not False
+
+
 def look_mark_step(before, after, state=None):
-    """Look sync, a live try (settings.json "lookMarksPreset": true; off by default): a look change alone leaves the
+    """Look sync (settings.json "lookMarksPreset", on unless false: look_marks_on): a look change alone leaves the
     preset unchanged in HX Edit (Save greyed, no yellow dot: they follow its undo history), so a draft could not be
     kept without another change. -> the focus_view.js command for a look change (the settings before and after it), or
     None:
@@ -388,7 +394,7 @@ def look_mark_step(before, after, state=None):
     - the draft gone (the look back to the saved one): {"action": "unmarkLook", key} (that step undone, only while
       nothing came after it: focusLookUnmark).
     state: the pane's view of HX Edit (its loaded preset): a mark only for the preset HX Edit has loaded."""
-    if not isinstance(after, dict) or after.get(LOOK_MARK_KEY) is not True:
+    if not look_marks_on(after):
         return None
     was, now = look_draft(before if isinstance(before, dict) else {}), look_draft(after)
     if now is not None and (was is None or was[0] != now[0]):
@@ -418,7 +424,7 @@ def look_follow(settings, event, key):
     - "drop": the mark can't be redone any more: the parked draft is dropped."""
     settings = settings if isinstance(settings, dict) else {}
     key = _preset_key(key)
-    if settings.get(LOOK_MARK_KEY) is not True or key is None:
+    if not look_marks_on(settings) or key is None:
         return {}
     draft, parked = look_draft(settings), look_draft(settings, PARKED_KEY)
     if event == 'park' and draft is not None and draft[0] == key:

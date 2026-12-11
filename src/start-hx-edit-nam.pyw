@@ -703,7 +703,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     floor_refresh()
                     floor_live_change()
             def mark_look(view, before):
-                # Look sync, a live try (settings.json "lookMarksPreset", off by default; docs/LIVE_LOOK.md section
+                # Look sync (settings.json "lookMarksPreset", on unless false: focus_view.look_marks_on; LIVE_LOOK.md section
                 # 11): a look draft made marks the preset changed in HX Edit (one undo step that changes nothing), a
                 # draft gone on the same preset takes that step back (focus_view.look_mark_step, focus_view.js
                 # lookMarkCommand).

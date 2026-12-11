@@ -390,7 +390,7 @@ function focusPresetNames(names, preset) {
 // usable after FOCUS_LOOK_GIVE_UP_MS: failed. Never another setlist's names under this one's.
 // A slow first answer is not a failure (live check 2026-11-24 10:13: the first look after a launch took ~2.7 s, the
 // later ones 0.6-0.9 s): FOCUS_LOOK_SAME_MS is 6 s, and a look called failed that way keeps being watched (watch) until
-// Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", a live try): the undo step that marked
+// Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", on unless false): the undo step that marked
 // the preset changed for a look draft (mark: {key, at}, HX Edit's undo position right after it) is undone only on the
 // same preset and only while nothing came after it: the position still exactly there. Anything else leaves it.
 function focusLookUnmark(mark, key, at) {

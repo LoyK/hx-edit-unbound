@@ -369,7 +369,7 @@ class LookRoundTests(unittest.TestCase):
 
 
 class LookMarkTests(unittest.TestCase):
-    """A live try (settings.json "lookMarksPreset", off by default): a look change alone leaves the preset unchanged in
+    """Look sync stage 2 (settings.json "lookMarksPreset", on unless false): a look change alone leaves the preset unchanged in
     HX Edit, so a look draft marks it changed with one empty undo step (nothing written), and a draft gone on the same
     preset takes that step back by HX Edit's undo clear, only while the step is HX Edit's whole history (an Undo of it
     would send the whole preset to the Floor)."""
@@ -378,12 +378,21 @@ class LookMarkTests(unittest.TestCase):
     ON = {'lookMarksPreset': True}
 
     def look(self, scene, key='0:5', on=True):
-        settings = dict({LOOKS_KEY: {'0:5': SAVED}}, **(self.ON if on else {}))
+        settings = dict({LOOKS_KEY: {'0:5': SAVED}}, **(self.ON if on is True else {} if on is None else {'lookMarksPreset': on}))
         return dict(settings, **draft(dict(SAVED, scene=scene), key)) if scene else settings
 
-    def test_off_by_default(self):
+    def test_on_by_default_false_turns_it_off(self):
+        # (on since the live try of 82b5c0a, 2026-12-11: the key left out marks too)
+        self.assertEqual(focus_view.look_mark_step(self.look(None, on=None), self.look('dusk', on=None), self.STATE),
+                         {'action': 'markLook', 'key': '0:5'})
+        self.assertEqual(focus_view.look_mark_step(self.look('dusk', on=None), self.look(None, on=None), self.STATE),
+                         {'action': 'unmarkLook', 'key': '0:5'})
         self.assertIsNone(focus_view.look_mark_step(self.look(None, on=False), self.look('dusk', on=False), self.STATE))
         self.assertIsNone(focus_view.look_mark_step(self.look('dusk', on=False), self.look(None, on=False), self.STATE))
+        self.assertTrue(focus_view.look_marks_on({}))
+        self.assertTrue(focus_view.look_marks_on({'lookMarksPreset': True}))
+        self.assertFalse(focus_view.look_marks_on({'lookMarksPreset': False}))
+        self.assertFalse(focus_view.look_marks_on(None))
 
     def test_a_draft_made_marks_the_loaded_preset(self):
         self.assertEqual(focus_view.look_mark_step(self.look(None), self.look('dusk'), self.STATE),
@@ -495,6 +504,8 @@ class LookFollowTests(unittest.TestCase):
 
     def test_what_does_not_fit_does_nothing(self):
         self.assertEqual(focus_view.look_follow(dict(self.drafted(), lookMarksPreset=False), 'park', '0:5'), {})
+        unset = {k: v for k, v in self.drafted().items() if k != 'lookMarksPreset'}             # (on by default)
+        self.assertEqual(focus_view.look_follow(unset, 'park', '0:5')[self.PARKED], {'key': '0:5', 'look': self.LOOK})
         self.assertEqual(focus_view.look_follow(self.drafted(), 'park', '0:6'), {})          # (another preset's)
         self.assertEqual(focus_view.look_follow(self.drafted(), 'park', 'x'), {})
         self.assertEqual(focus_view.look_follow(self.settings(), 'park', '0:5'), {})          # (no draft)

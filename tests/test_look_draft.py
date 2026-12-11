@@ -548,11 +548,46 @@ class LookFollowTests(unittest.TestCase):
         self.assertEqual(run_js_source(piece, f'{json.dumps(cases)}.map(c => focusLookForget(...c))'),
                          [None, None, None, 'drop', None, 'forget', 'drop', 'drop', None])
 
+    def test_the_position_backstop_follows_only_an_undo_below_the_mark(self):
+        source = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+        piece = source[source.index('function focusLookUnmark('):source.index('// FOCUS_LOOK_LATE_MS')]
+        # 2026-12-11 00:14: the mark [1, 2] after a clear that left the position at 1; the page's Undo 2 -> 1
+        mark = {'key': '3:2', 'at': 2, 'from': 1, 'parked': False}
+        cases = [[mark, 2, 1, True],                                   # the mark undone: followed
+                 [mark, 3, 1, True],                                   # with a step above it, at once
+                 [mark, 2, 2, False], [mark, 2, 3, False],             # nothing moved, a new edit
+                 [mark, 1, 0, True],                                   # below it already (seen once)
+                 [mark, 2, 1, False],                                  # nothing to redo: a new edit come round the ring
+                 [mark, 2, 1, None],                                   # (unread)
+                 [dict(mark, parked=True), 2, 1, True],                # already parked (the hook or the page saw it)
+                 [mark, None, 1, True], [None, 2, 1, True]]
+        self.assertEqual(run_js_source(piece, f'{json.dumps(cases)}.map(c => focusLookCrossed(...c))'),
+                         [True, True, False, False, False, False, False, False, False, False])
+        # and the decision itself: from the mark's at, as the poll asks it
+        self.assertEqual(run_js_source(piece, f"focusLookFollow({json.dumps(mark)}, 'undo', 2, 1)"), 'park')
+
+    def test_every_undo_path_is_followed_and_traced(self):
+        view = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+        move = view[view.index('  function followMove('):view.index('  function followUndo() {')]
+        self.assertIn("event: 'none'", move)                                    # (a decision of nothing is traced too)
+        self.assertIn('focusLookFollow(lookMark, what, from, to)', move)
+        self.assertIn('lookFollow(event, {what, via, from, to, mark});', move)
+        # the page's Undo / Redo: its own position before and after (the hooks never see the script's own calls)
+        page = view[view.index("    } else if (command.action === 'redo' || command.action === 'undo') {"):view.index("    } else if (command.action === 'splitType') {")]
+        self.assertIn("if (lookMark) followMove(command.action, before, position(), 'page');", page)
+        self.assertLess(page.index('const before = lookMark ? position() : null;'), page.index('} else step();'))
+        # the poll's backstop, before the mark is let go, and started at the mark
+        self.assertIn("focusLookCrossed(lookMark, lookSeenAt, state.undoAt, state.redo)) followMove('undo', lookMark.at, state.undoAt, 'position');", view)
+        self.assertLess(view.index('focusLookCrossed(lookMark, lookSeenAt'), view.index('const gone = focusLookForget(lookMark'))
+        self.assertIn('lookSeenAt = lookMark ? lookMark.at : null;', view)
+        hooks = view[view.index('  function followUndo() {'):view.index('  function lookMarkCommand(command) {')]
+        self.assertIn("via: 'hook-other-editor'", hooks)
+
     def test_wiring(self):
         view = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
         hooks = view[view.index('  function followUndo() {'):view.index('  function lookMarkCommand(command) {')]
         self.assertIn("[['undo', 0x51aaf0], ['redo', 0x514bb0]]", hooks)
-        self.assertIn('focusLookFollow(lookMark, what, this.from, to)', hooks)
+        self.assertIn("followMove(what, this.from, to, 'hook');", hooks)
         self.assertNotRegex(hooks, r'targetBinding\.(undo|redo|clearUndo|markChanged)')    # (nothing done to HX Edit)
         mark = view[view.index('  function lookMarkCommand(command) {'):view.index('  const RENAME_PRESET_MS')]
         self.assertIn('followUndo();', mark)                                                # (hooked at the first mark)

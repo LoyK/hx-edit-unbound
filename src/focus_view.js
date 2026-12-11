@@ -415,6 +415,15 @@ function focusLookFollow(mark, what, from, to) {
 // ... and, at each reading: the mark is forgotten when another preset is loaded (key), its parked draft dropped then
 // ('drop'), and also when HX Edit can redo nothing any more (a new edit, a save or a load ended what it could redo):
 // 'forget' for a mark not parked.
+// The position seen crossing the mark downwards (prev at or above mark.at, now below it) with something to redo after
+// it: an Undo took the mark back however it was asked. A backstop for the polls: the hooks see HX Edit's own Undo, the
+// page's Undo is followed where it runs (live 2026-12-11 00:14: the page's Undo, run by the script itself, never
+// reached the hooks: Frida does not run hooks for the script's own calls). Only downwards: a move up to mark.at is a
+// Redo or a new edit, which the position can't tell apart. (redo true: a new edit after the ring came round is not one)
+function focusLookCrossed(mark, prev, now, redo) {
+  return !!mark && mark.parked !== true && Number.isInteger(mark.at) && Number.isInteger(prev) && Number.isInteger(now) &&
+    prev >= mark.at && now < mark.at && redo === true;
+}
 function focusLookForget(mark, key, redo) {
   if (!mark) return null;
   if (typeof key === 'string' && key !== mark.key) return mark.parked === true ? 'drop' : 'forget';
@@ -607,11 +616,25 @@ function installFocusView(options, parts) {
   // the first look mark of the session, so with "lookMarksPreset" off it stays null. lookSaved: HX Edit's last save of
   // the loaded preset since then, {key, at: its undo position, n}; lookUnmarked: the mark's last un-mark by the clear,
   // {key, from, to, n}; savedSeen: tone_view's savedAt as last read)
+  let lookSeenAt = null;      // the undo position at the last reading while a look mark stood (focusLookCrossed)
   let lookMarksUsed = false, lookSaved = null, lookUnmarked = null, lookCount = 0, savedSeen = null;
-  function lookFollow(event) {
-    // (to the launcher, follow_look: the draft parked, back, or dropped)
+  function lookFollow(event, seen) {
+    // (to the launcher, follow_look: the draft parked, back, or dropped; seen: what followMove saw, for the trace)
     send({type: 'lookFollow', event, key: lookMark.key});
-    send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event, key: lookMark.key, at: lookMark.at});
+    send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event, key: lookMark.key, at: lookMark.at, ...(seen || {})});
+  }
+  // An Undo or Redo seen (what), from one undo position to another, against the look mark (focusLookFollow). Every
+  // decision is traced, "none" too, with how it was seen (via: hook, page, position) and the mark as it stood.
+  function followMove(what, from, to, via) {
+    if (!lookMark) return;
+    const mark = {at: lookMark.at, from: lookMark.from, parked: lookMark.parked === true};
+    const event = focusLookFollow(lookMark, what, from, to);
+    if (!event) {
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', key: lookMark.key, what, via, from, to, mark});
+      return;
+    }
+    lookMark.parked = event === 'park';
+    lookFollow(event, {what, via, from, to, mark});
   }
   function followUndo() {
     // HX Edit's own Undo (vtbl+0xdc = 0x51aaf0) and Redo (+0xe0 = 0x514bb0), however asked (its menu, keys, toolbar,
@@ -623,17 +646,18 @@ function installFocusView(options, parts) {
       Interceptor.attach(base.add(rva), {
         onEnter() {
           this.from = null;
-          if (!lookMark || editor.isNull() || !this.context.ecx.equals(editor)) return;
+          if (!lookMark || editor.isNull()) return;
+          if (!this.context.ecx.equals(editor)) {
+            send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', what, via: 'hook-other-editor', key: lookMark.key});
+            return;
+          }
           try { this.from = editor.add(0x294).readS32(); } catch (_) { this.from = null; }
         },
         onLeave() {
           if (this.from === null || !lookMark) return;
           let to = null;
-          try { to = editor.add(0x294).readS32(); } catch (_) { return; }
-          const event = focusLookFollow(lookMark, what, this.from, to);
-          if (!event) return;
-          lookMark.parked = event === 'park';
-          lookFollow(event);
+          try { to = editor.add(0x294).readS32(); } catch (_) { to = null; }
+          followMove(what, this.from, to, 'hook');
         },
       });
     }
@@ -653,6 +677,7 @@ function installFocusView(options, parts) {
       // it, so the mark is HX Edit's whole history)
       lookMark = Number.isInteger(undo[0]) && Number.isInteger(undo[1]) && undo[1] !== undo[0] ?
         {key: command.key, at: undo[1], from: undo[0], alone, parked: false} : null;
+      lookSeenAt = lookMark ? lookMark.at : null;
       if (lookMark) {
         lookMarksUsed = true;
         try { followUndo(); } catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow-unavailable', error: String(error.message)}); }
@@ -903,6 +928,9 @@ function installFocusView(options, parts) {
       // one, with the change before them when nothing else was changed during the preview: one Undo undid only the
       // step back and left the block on the emptied slot 128 (live 2026-11-25 15:49:50).
       const began = Date.now(), undoing = command.action === 'undo';
+      // (look sync: the script's own call never reaches the Undo / Redo hooks, so the look mark is followed here)
+      const position = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+      const before = lookMark ? position() : null;
       const step = () => { if (undoing) targetBinding.undo(editor); else targetBinding.redo(editor); };
       const over = previewStepsAt(undoing);
       if (over) {
@@ -912,6 +940,7 @@ function installFocusView(options, parts) {
         if (more) step();
         send({type: 'toneTrace', reason: 'focus-view', stage: 'undo-preview-steps', action: command.action, count: over.count, chain: over.chain, tainted: over.tainted, more});
       } else step();
+      if (lookMark) followMove(command.action, before, position(), 'page');
       if (undoAsked) undoAsked.call = Date.now() - began;
     } else if (command.action === 'splitType') {
       // The split's type (Split Y, A/B, Crossover, Dynamic): its model, written as HX Edit's panel writes a model.
@@ -1301,6 +1330,10 @@ function installFocusView(options, parts) {
       // (what HX Edit's Edit menu would offer, on each change: after a preset load it says whether HX Edit cleared its
       // history; one line per change)
       // (look sync, "lookMarksPreset": the look mark forgotten, its parked draft dropped, focusLookForget)
+      // (look sync: an Undo that took the mark back unseen by the hook and the page, from the position: focusLookCrossed)
+      if (lookMark && state.preset && state.preset.setlist + ':' + state.preset.number === lookMark.key &&
+          focusLookCrossed(lookMark, lookSeenAt, state.undoAt, state.redo)) followMove('undo', lookMark.at, state.undoAt, 'position');
+      lookSeenAt = lookMark && Number.isInteger(state.undoAt) ? state.undoAt : null;
       if (lookMark) {
         const gone = focusLookForget(lookMark, state.preset ? state.preset.setlist + ':' + state.preset.number : null, state.redo);
         if (gone === 'drop') lookFollow('drop');
@@ -1599,5 +1632,5 @@ function installFocusView(options, parts) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView };
+  module.exports = { focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView };
 }

@@ -2449,7 +2449,7 @@ function settleStep() {
   if (!holdsAll(b, lastStep.after) || state.undoAt !== lastStep.at) lastStep = null;
 }
 function askUndo(action) {
-  undoBusy = {action, from: state ? state.undoAt : null, until: Date.now() + 3000};
+  undoBusy = {action, from: state ? state.undoAt : null, look: !!(state && state.lookRedo), until: Date.now() + 3000};
   // (a knob keeps showing its own value for 600 ms after its last write, pane_controls held, so it does not jump back
   // while HX Edit catches up; an Undo within that time showed the changed value until it ran out: HX Edit's own
   // answer wins at once now)
@@ -2467,7 +2467,8 @@ function askUndo(action) {
   if (catalog && state) render();
 }
 function settleUndo() {
-  if (undoBusy && (!state || state.undoAt !== undoBusy.from || Date.now() > undoBusy.until)) undoBusy = null;
+  // (an Undo by HX Edit's undo clear leaves the position where it was: its look draft parked ends the wait too)
+  if (undoBusy && (!state || state.undoAt !== undoBusy.from || !!state.lookRedo !== undoBusy.look || Date.now() > undoBusy.until)) undoBusy = null;
   if (!undoShow || !state) return;
   if (state.undoAt !== undoShow.from || Date.now() > undoShow.until) { undoShow = null; return; }
   const b = state.blocks.find(x => same(x, undoShow));
@@ -2719,7 +2720,9 @@ function drawBar() {
   // HX Edit empties its history on a preset load, so no other preset's step is offered, and the steps made on this
   // preset before the Workbench first saw it (in Classic, Focus Mode) stay undoable. The steps seen made here
   // (ownSteps, redoTrack) only where HX Edit's answer could not be read (workbenchUndoRedo).
-  const can = workbenchUndoRedo(state.undo, state.redo, ownSteps, redoTrack);
+  // (look sync: a look draft parked by Undo, its mark taken back by HX Edit's undo clear, is brought back by Redo though
+  // HX Edit itself has nothing to redo: state.lookRedo, focus_view.js lookSilent)
+  const can = workbenchUndoRedo(state.undo, state.lookRedo === true ? true : state.redo, ownSteps, redoTrack);
   $('undo').disabled = !can.undo;
   $('redo').disabled = !can.redo;
   // (an Undo or Redo asked: its button shows it until HX Edit's reading moves, S5)

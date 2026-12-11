@@ -566,6 +566,55 @@ class LookFollowTests(unittest.TestCase):
         # and the decision itself: from the mark's at, as the poll asks it
         self.assertEqual(run_js_source(piece, f"focusLookFollow({json.dumps(mark)}, 'undo', 2, 1)"), 'park')
 
+    def test_an_alone_mark_is_undone_and_redone_without_hx_edits_undo(self):
+        source = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+        piece = source[source.index('function focusLookUnmark('):source.index('// FOCUS_LOOK_LATE_MS')]
+        # 2026-12-11 12:56: mark [0, 1] alone; the page's Undo, then its Redo
+        mark = {'key': '3:2', 'at': 1, 'from': 0, 'alone': True, 'parked': False}
+        cleared = dict(mark, parked=True, cleared=True, clearedAt=1)
+        clean, other = {'undo': True, 'redo': False}, {'undo': True, 'redo': True}
+        cases = [[mark, 'undo', 1, clean],                          # clear
+                 [dict(mark, alone=False), 'undo', 1, clean],       # other steps below: HX Edit's own Undo
+                 [mark, 'undo', 1, other],                          # something to redo above it: HX Edit's own
+                 [mark, 'undo', 2, clean],                          # a step above the mark: HX Edit's own
+                 [mark, 'undo', 1, {'undo': None, 'redo': None}],   # unread: HX Edit's own
+                 [mark, 'redo', 1, clean],                          # not parked: HX Edit's own
+                 [cleared, 'redo', 1, {'undo': False, 'redo': False}],   # remark
+                 [cleared, 'redo', 2, {'undo': True, 'redo': False}],    # a new edit since: no
+                 [cleared, 'redo', 1, {'undo': False, 'redo': True}],    # (HX Edit has a redo: its own)
+                 [dict(mark, parked=True), 'redo', 0, {'undo': False, 'redo': True}],   # parked by HX Edit's Undo
+                 [cleared, 'undo', 1, clean], [None, 'undo', 1, clean], [mark, 'undo', None, clean]]
+        self.assertEqual(run_js_source(piece, f'{json.dumps(cases)}.map(c => focusLookSilent(...c))'),
+                         ['clear', None, None, None, None, None, 'remark', None, None, None, None, None, None])
+        # a draft parked by the clear: HX Edit has nothing to redo, so only a new edit (the position moved) or another
+        # preset drops it
+        cases = [[cleared, '3:2', False, 1], [cleared, '3:2', False, 2], [cleared, '3:3', False, 1], [cleared, '3:2', False, None]]
+        self.assertEqual(run_js_source(piece, f'{json.dumps(cases)}.map(c => focusLookForget(...c))'),
+                         [None, 'drop', 'drop', None])
+
+    def test_the_silent_path_wiring(self):
+        view = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+        silent = view[view.index('  function lookSilent(what, at) {'):view.index('  function followUndo() {')]
+        self.assertIn('focusLookSilent(lookMark, what, at, can)', silent)
+        self.assertIn('targetBinding.clearUndo(editor);', silent)
+        self.assertIn('targetBinding.markChanged(editor);', silent)
+        self.assertNotRegex(silent, r'targetBinding\.(undo|redo)\(')            # (never HX Edit's Undo / Redo)
+        self.assertIn("lookFollow('park', {what, via: 'page-clear', from: at, to, mark});", silent)
+        self.assertIn("lookFollow('restore', {what, via: 'page-remark', from: undo[0], to: undo[1], mark});", silent)
+        self.assertIn('lookUnmarked = {key: lookMark.key, from: lookMark.from, to, n: ++lookCount};', silent)
+        page = view[view.index("    } else if (command.action === 'redo' || command.action === 'undo') {"):view.index("    } else if (command.action === 'splitType') {")]
+        self.assertIn('const silent = !!lookMark && lookSilent(command.action, before);', page)
+        self.assertIn("if (lookMark && !silent) followMove(command.action, before, position(), 'page');", page)
+        # the hooks (HX Edit's own Ctrl+Z) are not changed: no silent path there
+        hooks = view[view.index('  function followUndo() {'):view.index('  function lookMarkCommand(command) {')]
+        self.assertNotIn('lookSilent', hooks)
+        self.assertIn('state.lookRedo = !!lookMark && lookMark.parked === true && lookMark.cleared === true;', view)
+        self.assertIn("why: 'saved'", view)
+        self.assertIn('state.redo, state.undoAt);', view)
+        bench = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        self.assertIn('workbenchUndoRedo(state.undo, state.lookRedo === true ? true : state.redo, ownSteps, redoTrack)', bench)
+        self.assertIn('!!state.lookRedo !== undoBusy.look', bench)
+
     def test_every_undo_path_is_followed_and_traced(self):
         view = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
         move = view[view.index('  function followMove('):view.index('  function followUndo() {')]
@@ -574,7 +623,7 @@ class LookFollowTests(unittest.TestCase):
         self.assertIn('lookFollow(event, {what, via, from, to, mark});', move)
         # the page's Undo / Redo: its own position before and after (the hooks never see the script's own calls)
         page = view[view.index("    } else if (command.action === 'redo' || command.action === 'undo') {"):view.index("    } else if (command.action === 'splitType') {")]
-        self.assertIn("if (lookMark) followMove(command.action, before, position(), 'page');", page)
+        self.assertIn("if (lookMark && !silent) followMove(command.action, before, position(), 'page');", page)
         self.assertLess(page.index('const before = lookMark ? position() : null;'), page.index('} else step();'))
         # the poll's backstop, before the mark is let go, and started at the mark
         self.assertIn("focusLookCrossed(lookMark, lookSeenAt, state.undoAt, state.redo)) followMove('undo', lookMark.at, state.undoAt, 'position');", view)

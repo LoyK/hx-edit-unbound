@@ -1070,7 +1070,7 @@ class PreviewLiveFixTests(unittest.TestCase):
             True, False, True, False])
         script = text('focus_view.js')
         undo = between(script, "} else if (command.action === 'redo' || command.action === 'undo') {", "} else if (command.action === 'splitType') {")
-        self.assertIn('const over = previewStepsAt(undoing);', undo)
+        self.assertIn('const over = silent ? null : previewStepsAt(undoing);', undo)   # (look sync: an alone look mark goes without HX Edit's Undo)
         self.assertIn('for (let i = 0; i < over.count; i++) step();', undo)
         self.assertIn('if (!over.tainted)', undo)
         self.assertIn("stage: 'undo-preview-steps'", undo)

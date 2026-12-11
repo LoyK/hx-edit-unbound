@@ -568,5 +568,83 @@ class LookFollowTests(unittest.TestCase):
         close = launcher[launcher.index('def drop_look_draft(why):'):launcher.index('def start_gear(')]
         self.assertIn('nam_catalog.save_setting(focus_view.PARKED_KEY, None)', close)
 
+
+class WorkbenchLookMarkTests(unittest.TestCase):
+    """The Workbench's unsaved dot and its note against the look mark (live try 2026-12-10: 3:2 kept the dot after a
+    look-only Save made in HX Edit, and the note brought the dot back at the next start)."""
+
+    @staticmethod
+    def js(name, *args):
+        from test_focus_view import run_js
+        return run_js(['workbench_layout.js'], '%s(%s)' % (name, ', '.join(json.dumps(a) for a in args)))
+
+    def test_a_save_in_hx_edit_moves_the_mark_to_its_position(self):
+        mark, seen = {'key': '3:2', 'at': 0}, {'saved': None, 'unmarked': None}
+        look = {'mark': {'key': '3:2', 'at': 1, 'from': 0}, 'saved': {'key': '3:2', 'at': 1, 'n': 1}, 'unmarked': None}
+        self.assertEqual(self.js('workbenchLookMarks', mark, '3:2', 1, look, seen), {'key': '3:2', 'at': 1})
+        # (a real change saved with it is saved too)
+        self.assertEqual(self.js('workbenchLookMarks', mark, '3:2', 3, {**look, 'saved': {'key': '3:2', 'at': 3, 'n': 2}}, seen),
+                         {'key': '3:2', 'at': 3})
+        # counted once: a save already seen moves nothing
+        self.assertEqual(self.js('workbenchLookMarks', mark, '3:2', 1, look, {'saved': 1, 'unmarked': None}), mark)
+        # another preset's save, no reading, no state
+        self.assertEqual(self.js('workbenchLookMarks', mark, '3:3', 1, look, seen), mark)
+        self.assertEqual(self.js('workbenchLookMarks', mark, '3:2', None, look, seen), mark)
+        self.assertEqual(self.js('workbenchLookMarks', mark, '3:2', 1, None, seen), mark)
+        self.assertEqual(self.js('workbenchLookMarks', mark, '3:2', 1, look, None), mark)
+
+    def test_the_clear_un_mark_moves_the_mark_only_when_the_look_was_the_only_change(self):
+        seen = {'saved': None, 'unmarked': None}
+        look = {'mark': None, 'saved': None, 'unmarked': {'key': '3:2', 'from': 0, 'to': 1, 'n': 1}}
+        self.assertEqual(self.js('workbenchLookMarks', {'key': '3:2', 'at': 0}, '3:2', 1, look, seen), {'key': '3:2', 'at': 1})
+        # a change below the mark (the page's mark stood lower), a position moved since, another preset, seen before
+        self.assertEqual(self.js('workbenchLookMarks', {'key': '3:2', 'at': -1}, '3:2', 1, look, seen)['at'], -1)
+        self.assertEqual(self.js('workbenchLookMarks', {'key': '3:2', 'at': 0}, '3:2', 2, look, seen)['at'], 0)
+        self.assertEqual(self.js('workbenchLookMarks', {'key': '3:3', 'at': 0}, '3:3', 1, look, seen)['at'], 0)
+        self.assertEqual(self.js('workbenchLookMarks', {'key': '3:2', 'at': 0}, '3:2', 1, look, {'saved': None, 'unmarked': 1})['at'], 0)
+
+    def test_only_a_look_only_change_goes_without_a_note(self):
+        look = {'mark': {'key': '3:2', 'at': 1, 'from': 0}, 'saved': None, 'unmarked': None}
+        only = lambda mark, key, at, l=look: self.js('workbenchLookOnly', mark, key, at, l)
+        self.assertTrue(only({'key': '3:2', 'at': 0}, '3:2', 1))
+        # a real change after the mark, or before it (the page's mark below the look's from): a note as before
+        self.assertFalse(only({'key': '3:2', 'at': 0}, '3:2', 2))
+        self.assertFalse(only({'key': '3:2', 'at': -1}, '3:2', 1))           # (a carried note's mark too)
+        # the mark undone (parked: the position at its from), another preset, no mark, no state
+        self.assertFalse(only({'key': '3:2', 'at': 0}, '3:2', 0))
+        self.assertFalse(only({'key': '3:3', 'at': 0}, '3:3', 1))
+        self.assertFalse(only({'key': '3:2', 'at': 0}, '3:2', 1, {**look, 'mark': None}))
+        self.assertFalse(only({'key': '3:2', 'at': 0}, '3:2', 1, None))
+        # and the unsaved dot itself still shows it in the session
+        self.assertTrue(self.js('workbenchUnsaved', 1, '3:2', {'key': '3:2', 'at': 0}))
+
+    def test_the_tried_session_ends_without_a_note(self):
+        # 2026-12-10 try 2: mark at 21:52:11 (0 -> 1), Save in HX Edit 21:52:18 (position kept at 1)
+        mark, seen = {'key': '3:2', 'at': 0}, {'saved': None, 'unmarked': None}
+        step = {'key': '3:2', 'at': 1, 'from': 0}
+        before = {'mark': step, 'saved': None, 'unmarked': None}
+        self.assertTrue(self.js('workbenchUnsaved', 1, '3:2', mark))                     # the dot, while not saved
+        self.assertTrue(self.js('workbenchLookOnly', mark, '3:2', 1, before))            # and no note for it
+        after = self.js('workbenchLookMarks', mark, '3:2', 1, {**before, 'saved': {'key': '3:2', 'at': 1, 'n': 1}}, seen)
+        self.assertFalse(self.js('workbenchUnsaved', 1, '3:2', after))                   # saved: no dot, no note
+
+    def test_wiring(self):
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        self.assertIn('if (lookSeen) savedMark = workbenchLookMarks(savedMark, after, state.undoAt, looks, lookSeen);', page)
+        self.assertIn('unsaved() && !workbenchLookOnly(savedMark, presetWord(), state.undoAt, state.lookMarks)', page)
+        # (after the preview's rule and before the carried note's check, which may still replace the mark)
+        self.assertLess(page.index('savedMark = workbenchPreviewMark('), page.index('savedMark = workbenchLookMarks('))
+        self.assertLess(page.index('savedMark = workbenchLookMarks('), page.index('savedMark = workbenchCarriedMark('))
+        script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
+        self.assertIn("state.lookMarks = lookMarksUsed ?", script)
+        self.assertIn("try { savedAt = toneView.savedAt ? toneView.savedAt() : null; }", script)
+        self.assertIn('lookUnmarked = {key: command.key, from: mark.from, to: undoIndex(), n: ++lookCount};', script)
+        # only after a look mark ("lookMarksPreset" off: null)
+        self.assertEqual(script.count('lookMarksUsed = true;'), 1)
+        self.assertLess(script.index('lookMarksUsed = true;'), script.index('followUndo(); }'))
+        tone = (ROOT / 'tone_view.js').read_text(encoding='utf-8')
+        self.assertIn('savedAt: () => levelSavedAt,', tone)
+        self.assertIn("if (event === 'EditBuffer_PresetSavedToDevice') levelSavedAt = Date.now();", tone)
+
 if __name__ == '__main__':
     unittest.main()

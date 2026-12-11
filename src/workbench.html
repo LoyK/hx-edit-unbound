@@ -2915,9 +2915,15 @@ let savedMark = {key: '', at: null}, leaving = false;
 // once, at the first reading with a preset (workbenchCarriedMark); then kept up to date (noteUnsaved))
 let carriedNote, carryChecked = false, noteSent = null, carryFirst = 0;
 const CARRY_WAIT = 8000;
+// (look sync, "lookMarksPreset": HX Edit's own saves and the look mark's un-mark, as focus_view.js says them; null until
+// the first state.lookMarks, which is only recorded: workbenchLookMarks)
+let lookSeen = null;
 function noteUnsaved() {
   if (!carryChecked || !state || !state.preset) return;
-  const note = unsaved() ? {key: presetWord(), word: workbenchChainWord(state)} : null, text = JSON.stringify(note);
+  // (a preset whose only unsaved change is the look mark gets no note: the look draft is gone at the next start,
+  // workbenchLookOnly)
+  const note = unsaved() && !workbenchLookOnly(savedMark, presetWord(), state.undoAt, state.lookMarks) ?
+    {key: presetWord(), word: workbenchChainWord(state)} : null, text = JSON.stringify(note);
   if (text !== noteSent) { noteSent = text; ask('unsavedNote', note || {}); }
 }
 const presetWord = () => state && state.preset ? state.preset.setlist + ':' + state.preset.number : '';
@@ -5397,6 +5403,15 @@ function receive(message) {
     // (a preview that ended with its block back on its own capture: its own two steps are not a change; live check
     // 2026-11-24 11:47, 032 kept the dot after End preview. A change made during it keeps the dot.)
     savedMark = workbenchPreviewMark(savedMark, after, state.undoAt, state.previewEnded, Date.now());
+    // (look sync, "lookMarksPreset": a Save made in HX Edit itself, and the look mark taken back by HX Edit's undo clear,
+    // leave HX Edit's position where it was: the mark follows them, workbenchLookMarks. live try 2026-12-10: 3:2 kept
+    // the dot after a look-only Save, and its note brought the dot back at the next start)
+    const looks = state.lookMarks && typeof state.lookMarks === 'object' ? state.lookMarks : null;
+    if (looks) {
+      const n = {saved: looks.saved ? looks.saved.n : null, unmarked: looks.unmarked ? looks.unmarked.n : null};
+      if (lookSeen) savedMark = workbenchLookMarks(savedMark, after, state.undoAt, looks, lookSeen);
+      lookSeen = n;
+    }
     // (a preset left unsaved before HX Edit restarted: its dot back, and the question before it is left)
     // Checked until a reading shows the noted preset with the noted chain, or for CARRY_WAIT ms after the first reading
     // with a preset: the first one can be a passing preset or a chain still being read (review 2026-12-06), and the

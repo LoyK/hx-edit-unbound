@@ -603,6 +603,11 @@ function installFocusView(options, parts) {
   let renaming = null;
   let lookMark = null;        // the look draft's mark (focusLookUnmark): {key, at, from, alone, parked}
   let lookFollowHooked = false;
+  // (the Workbench's unsaved dot, workbench_layout workbenchLookMarks / workbenchLookOnly: state.lookMarks, null until
+  // the first look mark of the session, so with "lookMarksPreset" off it stays null. lookSaved: HX Edit's last save of
+  // the loaded preset since then, {key, at: its undo position, n}; lookUnmarked: the mark's last un-mark by the clear,
+  // {key, from, to, n}; savedSeen: tone_view's savedAt as last read)
+  let lookMarksUsed = false, lookSaved = null, lookUnmarked = null, lookCount = 0, savedSeen = null;
   function lookFollow(event) {
     // (to the launcher, follow_look: the draft parked, back, or dropped)
     send({type: 'lookFollow', event, key: lookMark.key});
@@ -649,6 +654,7 @@ function installFocusView(options, parts) {
       lookMark = Number.isInteger(undo[0]) && Number.isInteger(undo[1]) && undo[1] !== undo[0] ?
         {key: command.key, at: undo[1], from: undo[0], alone, parked: false} : null;
       if (lookMark) {
+        lookMarksUsed = true;
         try { followUndo(); } catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow-unavailable', error: String(error.message)}); }
       }
       let can = null;
@@ -666,6 +672,8 @@ function installFocusView(options, parts) {
     }
     try {
       targetBinding.clearUndo(editor);
+      // (the clear keeps HX Edit's position: the Workbench's mark follows it, workbenchLookMarks)
+      lookUnmarked = {key: command.key, from: mark.from, to: undoIndex(), n: ++lookCount};
       let after = null;
       try { after = targetBinding.canUndo(editor); } catch (_) { after = null; }
       send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark', key: command.key, undo: [at, undoIndex()], canUndo: after});
@@ -1301,6 +1309,20 @@ function installFocusView(options, parts) {
           lookMark = null;
         }
       }
+      // (look sync, "lookMarksPreset": a save in HX Edit keeps its undo position, so the Workbench is told the position
+      // it saved at (lookSaved); the first reading only records tone_view's savedAt)
+      let savedAt = null;
+      try { savedAt = toneView.savedAt ? toneView.savedAt() : null; } catch (_) { savedAt = null; }
+      if (savedSeen === null) savedSeen = savedAt;
+      else if (savedAt !== savedSeen) {
+        savedSeen = savedAt;
+        if (lookMarksUsed && state.preset && Number.isInteger(state.undoAt)) {
+          lookSaved = {key: state.preset.setlist + ':' + state.preset.number, at: state.undoAt, n: ++lookCount};
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'look-saved-at', key: lookSaved.key, at: lookSaved.at});
+        }
+      }
+      state.lookMarks = lookMarksUsed ? {mark: lookMark ? {key: lookMark.key, at: lookMark.at, from: lookMark.from} : null,
+                                         saved: lookSaved, unmarked: lookUnmarked} : null;
       const canWord = state.undo + '/' + state.redo;
       if (canWord !== lastCanWord) { lastCanWord = canWord; send({type: 'toneTrace', reason: 'focus-view', stage: 'undo-can', undo: state.undo, redo: state.redo, at: undoWord}); }
       // The selected block's controllers, footswitch and snapshot values (focusAssign), read with each full reading

@@ -411,30 +411,23 @@ function installTargetBinding(options = {}) {
     if (after.type !== 10 || after.value !== name) fail('the snapshot kept its old name');
     return true;
   }
-  function markSnapshotName(editor, index) {
+  function markChanged(editor) {
     // Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", off by default: a live try): a look
-    // change alone leaves the preset unchanged in HX Edit (Save greyed, no italic name). This writes a snapshot's own
-    // name back unchanged, with the single-change flag, as renameSnapshot writes a new one: one undo step that changes
-    // nothing of the sound and nothing the player sees. Whether HX Edit then shows the preset as changed is what the
-    // live try finds out. No refresh write: the name shown does not change (a 0x40000000 write can also move HX Edit's
-    // cursor). The Floor gets the same name again.
-    if (!editorReady(editor) || !Number.isInteger(index) || index < 0 || index > 7) fail('unsupported snapshot');
-    const group = 'snapshot' + index;
-    const before = parameter({editor, dsp: -1, blockName: group}, '@name');
-    if (before.type !== 10 || typeof before.value !== 'string' || !/^[\x20-\x7e]{1,10}$/.test(before.value)) fail('unexpected snapshot name');
-    let groupName = null, keyName = null, variant = null;
-    try {
-      groupName = string(group); keyName = string('@name'); variant = string(before.value);
-      const result = writeValue(editor, -1, groupName, keyName, variant, WRITE_FLAGS.single);
-      if (result < 0) fail(`HX Edit refused the snapshot's name (${result})`);
-    } finally {
-      if (variant) destroyVariant(variant);
-      if (keyName) destroyVariant(keyName);
-      if (groupName) destroyVariant(groupName);
-    }
-    const after = parameter({editor, dsp: -1, blockName: group}, '@name');
-    if (after.type !== 10 || after.value !== before.value) fail('the snapshot name changed');
-    return true;
+    // change alone leaves the preset unchanged in HX Edit, whose Save, italic name and Undo follow its undo history
+    // (live 2026-12-10: undo position 0 greyed, 1 after a knob nudge lit, Ctrl+Z back to 0 greyed again). One EMPTY
+    // undo step: HX Edit's own undo open (+0xd4, 0x4ffa80, as setValues uses it: with the top bit it puts a group
+    // record in the undo buffer, 0x291700) and close (+0xd8, 0x5044b0) with nothing written between. The close's
+    // commit (0x291dc0) keeps a group even when it holds nothing (it drops only a single write that changed nothing, as
+    // a same-value write was: 2026-12-10 undo [0, 0]), so HX Edit's undo position moves on by one. No value is written,
+    // so nothing reaches the Floor's edit buffer; its Undo undoes nothing. Returns the undo position before and after.
+    if (!editorReady(editor)) fail('no editor');
+    const at = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
+    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    const before = at();
+    open(editor, 0x80000000);
+    close(editor, 0);
+    return [before, at()];
   }
   // HX Edit's IR blocks (IR 1024, IR 2048...): their IR is a slot of the same IR store, the same Index as a NAM block's
   const IR_MODEL = /^HD2_ImpulseResponse\d{3,4}[A-Za-z]*$/;
@@ -856,7 +849,7 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, markSnapshotName, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo, canRedo, canUndo,
+  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, markChanged, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo, canRedo, canUndo,
            removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode };
 }
 

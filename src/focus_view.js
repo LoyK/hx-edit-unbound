@@ -578,16 +578,18 @@ function installFocusView(options, parts) {
   let renaming = null;
   let lookMark = null;        // the look draft's mark (focusLookUnmark): {key, at}
   function lookMarkCommand(command) {
-    // Look sync, "lookMarksPreset" (target_binding markSnapshotName): a look draft marks the preset changed in HX Edit
-    // with one undo step that changes nothing; the draft gone on the same preset, with nothing after it, undoes it.
+    // Look sync, "lookMarksPreset" (target_binding markChanged): a look draft marks the preset changed in HX Edit with
+    // one empty undo step (nothing written); the draft gone on the same preset, with nothing after it, undoes it.
     const undoIndex = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
     if (editor.isNull()) { send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark-skipped', action: command.action}); return; }
     if (command.action === 'markLook') {
       endDrag('a look mark');
-      const before = undoIndex();
-      targetBinding.markSnapshotName(editor, command.index);
-      lookMark = {key: command.key, at: undoIndex()};
-      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark', key: command.key, index: command.index, undo: [before, lookMark.at]});
+      const undo = targetBinding.markChanged(editor);
+      // (kept only when the position moved: else there is no step of ours to take back)
+      lookMark = Number.isInteger(undo[0]) && Number.isInteger(undo[1]) && undo[1] !== undo[0] ? {key: command.key, at: undo[1]} : null;
+      let can = null;
+      try { can = targetBinding.canUndo(editor); } catch (_) { can = null; }
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark', key: command.key, undo, canUndo: can});
       return;
     }
     const mark = lookMark, at = undoIndex();
@@ -1464,9 +1466,9 @@ function installFocusView(options, parts) {
         writes.push({action: 'rename', index: value.index, name: value.name});
         queued = false; ask();
       } else if (on && ['markLook', 'unmarkLook'].includes(value.action) && typeof value.key === 'string' && /^\d{1,2}:\d{1,3}$/.test(value.key) &&
-                 (value.action === 'unmarkLook' || (Number.isInteger(value.index) && value.index >= 0 && value.index <= 7)) && writes.length < 32) {
+                 writes.length < 32) {
         // (look sync, "lookMarksPreset": the look draft's mark, lookMarkCommand)
-        writes.push({action: value.action, key: value.key, index: value.index});
+        writes.push({action: value.action, key: value.key});
         queued = false; ask();
       } else if (on && ['undo', 'redo'].includes(value.action) && writes.length < 32) {
         writes.push({action: value.action});

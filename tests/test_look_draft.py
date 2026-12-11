@@ -370,8 +370,8 @@ class LookRoundTests(unittest.TestCase):
 
 class LookMarkTests(unittest.TestCase):
     """A live try (settings.json "lookMarksPreset", off by default): a look change alone leaves the preset unchanged in
-    HX Edit, so a look draft marks it changed with one undo step that changes nothing (the shown snapshot's own name
-    written back), and a draft gone on the same preset takes that step back while nothing came after it."""
+    HX Edit, so a look draft marks it changed with one empty undo step (nothing written), and a draft gone on the same
+    preset takes that step back while nothing came after it."""
 
     STATE = {'preset': {'setlist': 0, 'number': 5, 'name': 'Clean'}, 'snapshot': 1, 'snapshots': ['A', 'B', 'C']}
     ON = {'lookMarksPreset': True}
@@ -384,16 +384,15 @@ class LookMarkTests(unittest.TestCase):
         self.assertIsNone(focus_view.look_mark_step(self.look(None, on=False), self.look('dusk', on=False), self.STATE))
         self.assertIsNone(focus_view.look_mark_step(self.look('dusk', on=False), self.look(None, on=False), self.STATE))
 
-    def test_a_draft_made_marks_the_shown_snapshot(self):
+    def test_a_draft_made_marks_the_loaded_preset(self):
         self.assertEqual(focus_view.look_mark_step(self.look(None), self.look('dusk'), self.STATE),
-                         {'action': 'markLook', 'key': '0:5', 'index': 1})
+                         {'action': 'markLook', 'key': '0:5'})
         # (another change of the same draft: marked once)
         self.assertIsNone(focus_view.look_mark_step(self.look('dusk'), self.look('aurora'), self.STATE))
-        # (the pane shows another preset, or no snapshot it can name: nothing written)
+        # (the pane shows another preset, or none: no mark)
         other = dict(self.STATE, preset={'setlist': 0, 'number': 6})
         self.assertIsNone(focus_view.look_mark_step(self.look(None), self.look('dusk'), other))
-        self.assertIsNone(focus_view.look_mark_step(self.look(None), self.look('dusk'), dict(self.STATE, snapshot=3)))
-        self.assertIsNone(focus_view.look_mark_step(self.look(None), self.look('dusk'), dict(self.STATE, snapshot=True)))
+        self.assertIsNone(focus_view.look_mark_step(self.look(None), self.look('dusk'), {}))
 
     def test_the_draft_gone_unmarks(self):
         self.assertEqual(focus_view.look_mark_step(self.look('dusk'), self.look(None), self.STATE),
@@ -414,11 +413,13 @@ class LookMarkTests(unittest.TestCase):
 
     def test_wiring(self):
         binding = (ROOT / 'target_binding.js').read_text(encoding='utf-8').replace('\r\n', '\n')
-        mark = binding[binding.index('  function markSnapshotName(editor, index) {'):binding.index('  // HX Edit\'s IR blocks')]
-        self.assertIn('writeValue(editor, -1, groupName, keyName, variant, WRITE_FLAGS.single)', mark)
-        self.assertIn('variant = string(before.value)', mark)                      # (its own name, unchanged)
-        self.assertNotIn('WRITE_FLAGS.refresh', mark)
-        self.assertIn('markSnapshotName,', binding[binding.rindex('  return { capture'):])
+        mark = binding[binding.index('  function markChanged(editor) {'):binding.index('  // HX Edit\'s IR blocks')]
+        # (one empty undo step: HX Edit's own open with the top bit, then its close; nothing written between)
+        self.assertLess(mark.index('open(editor, 0x80000000);'), mark.index('close(editor, 0);'))
+        code = '\n'.join(line for line in mark.splitlines() if not line.strip().startswith('//'))
+        self.assertNotRegex(code, r'write|setValue|rename')
+        self.assertIn('markChanged,', binding[binding.rindex('  return { capture'):])
+        self.assertNotIn('markSnapshotName', binding)
         view = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
         self.assertIn("} else if (command.action === 'markLook' || command.action === 'unmarkLook') {", view)
         self.assertIn("} else if (on && ['markLook', 'unmarkLook'].includes(value.action)", view)

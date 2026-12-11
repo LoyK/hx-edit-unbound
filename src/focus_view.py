@@ -369,6 +369,34 @@ def draft_saved(settings, key, name=None):
     return {LOOKS_KEY: looks, DRAFT_KEY: None}
 
 
+LOOK_MARK_KEY = 'lookMarksPreset'
+
+
+def look_mark_step(before, after, state=None):
+    """Look sync, a live try (settings.json "lookMarksPreset": true; off by default): a look change alone leaves the
+    preset unchanged in HX Edit (Save greyed, no italic name), so a draft could not be kept without another change.
+    -> the focus_view.js command for a look change (the settings before and after it), or None:
+    - a draft made on the loaded preset (none before, or another preset's): {"action": "markLook", key, index} (the
+      snapshot shown: its own name written back unchanged, one undo step, target_binding markSnapshotName);
+    - the draft gone (the look back to the saved one): {"action": "unmarkLook", key} (that step undone, only while
+      nothing came after it: focusLookUnmark).
+    state: the pane's view of HX Edit (its loaded preset and snapshot)."""
+    if not isinstance(after, dict) or after.get(LOOK_MARK_KEY) is not True:
+        return None
+    was, now = look_draft(before if isinstance(before, dict) else {}), look_draft(after)
+    if now is not None and (was is None or was[0] != now[0]):
+        state = state if isinstance(state, dict) else {}
+        preset = state.get('preset') if isinstance(state.get('preset'), dict) else {}
+        index, names = state.get('snapshot'), state.get('snapshots')
+        if f"{preset.get('setlist')}:{preset.get('number')}" != now[0] or isinstance(index, bool) or \
+                not isinstance(index, int) or not isinstance(names, list) or not 0 <= index < min(len(names), 8):
+            return None
+        return {'action': 'markLook', 'key': now[0], 'index': index}
+    if was is not None and now is None:
+        return {'action': 'unmarkLook', 'key': was[0]}
+    return None
+
+
 def draft_round(settings, payload, loaded):
     """nam_view.js's presetRound (its look round, docs/LIVE_LOOK.md section 11) against the draft -> (the settings.json
     keys to save, or None: nothing to do; the preset loaded now, as the launcher knows it). loaded: the preset loaded

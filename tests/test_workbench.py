@@ -590,7 +590,7 @@ class FloorLookTests(unittest.TestCase):
     def test_the_launcher_checks_and_keeps_a_look_as_focus_mode_does(self):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         action = launcher[launcher.index('            def workbench_action(name, value):'):launcher.index('            if focus is not None:\n                focus.on_action')]
-        self.assertIn('changed = workbench.changed_look(value, nam_catalog.load_settings())', action)
+        self.assertIn('changed = workbench.changed_look(value, before)', action)
         self.assertNotIn('lookSave', action)
         self.assertIn('workbench.show_look(nam_catalog.load_settings())', launcher[launcher.index('def workbench_show():'):launcher.index('def workbench_mode(')])
 

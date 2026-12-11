@@ -682,6 +682,16 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         view.show_look(nam_catalog.load_settings())
                 floor_refresh()
                 floor_live_change()
+            def mark_look(view, before):
+                # Look sync, a live try (settings.json "lookMarksPreset", off by default; docs/LIVE_LOOK.md section
+                # 11): a look draft made marks the preset changed in HX Edit (one undo step that changes nothing), a
+                # draft gone on the same preset takes that step back (focus_view.look_mark_step, focus_view.js
+                # lookMarkCommand).
+                import focus_view
+                command = focus_view.look_mark_step(before, nam_catalog.load_settings(), view.state)
+                if command and not detached.is_set():
+                    script.post({'type': 'focusCommand', 'payload': command})
+                    trace({'type': 'lookDraft', 'event': 'mark', **command})
             told_next = [False]
             def follow_floor(state):
                 # Look sync (gear_follow, docs/LIVE_LOOK.md): a reading may say the Floor's gear differs from what HX Edit
@@ -802,10 +812,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # Change look in the pane: a block's or a preset's own look (settings.json presetLooks), or a
                     # default (floorLook.assign, the same one the Floor look page edits). Checked by focus_view.
                     if focus is not None and focus_on[0]:
-                        changed = focus.changed_look(value, nam_catalog.load_settings())
+                        before = nam_catalog.load_settings()
+                        changed = focus.changed_look(value, before)
                         for key, kept in changed.items():
                             nam_catalog.save_setting(key, kept)
                         if changed:
+                            mark_look(focus, before)
                             focus.show_look(nam_catalog.load_settings())
                             floor_refresh()
                             floor_live_change()         # (on the Floor at once, with the live look)
@@ -1013,10 +1025,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # The Workbench's Floor look: the same looks and checks as Focus Mode's Change look (focus_view
                     # .look_change): a default (floorLook.assign, what the Floor shows) or this preset's own.
                     if workbench_on[0] and not focus_on[0]:
-                        changed = workbench.changed_look(value, nam_catalog.load_settings())
+                        before = nam_catalog.load_settings()
+                        changed = workbench.changed_look(value, before)
                         for key, kept in changed.items():
                             nam_catalog.save_setting(key, kept)
                         if changed:
+                            mark_look(workbench, before)
                             workbench.show_look(nam_catalog.load_settings())
                             floor_refresh()
                             # (on the Floor at once with the live look; else it waits for Apply now or the close)

@@ -411,6 +411,31 @@ function installTargetBinding(options = {}) {
     if (after.type !== 10 || after.value !== name) fail('the snapshot kept its old name');
     return true;
   }
+  function markSnapshotName(editor, index) {
+    // Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", off by default: a live try): a look
+    // change alone leaves the preset unchanged in HX Edit (Save greyed, no italic name). This writes a snapshot's own
+    // name back unchanged, with the single-change flag, as renameSnapshot writes a new one: one undo step that changes
+    // nothing of the sound and nothing the player sees. Whether HX Edit then shows the preset as changed is what the
+    // live try finds out. No refresh write: the name shown does not change (a 0x40000000 write can also move HX Edit's
+    // cursor). The Floor gets the same name again.
+    if (!editorReady(editor) || !Number.isInteger(index) || index < 0 || index > 7) fail('unsupported snapshot');
+    const group = 'snapshot' + index;
+    const before = parameter({editor, dsp: -1, blockName: group}, '@name');
+    if (before.type !== 10 || typeof before.value !== 'string' || !/^[\x20-\x7e]{1,10}$/.test(before.value)) fail('unexpected snapshot name');
+    let groupName = null, keyName = null, variant = null;
+    try {
+      groupName = string(group); keyName = string('@name'); variant = string(before.value);
+      const result = writeValue(editor, -1, groupName, keyName, variant, WRITE_FLAGS.single);
+      if (result < 0) fail(`HX Edit refused the snapshot's name (${result})`);
+    } finally {
+      if (variant) destroyVariant(variant);
+      if (keyName) destroyVariant(keyName);
+      if (groupName) destroyVariant(groupName);
+    }
+    const after = parameter({editor, dsp: -1, blockName: group}, '@name');
+    if (after.type !== 10 || after.value !== before.value) fail('the snapshot name changed');
+    return true;
+  }
   // HX Edit's IR blocks (IR 1024, IR 2048...): their IR is a slot of the same IR store, the same Index as a NAM block's
   const IR_MODEL = /^HD2_ImpulseResponse\d{3,4}[A-Za-z]*$/;
   function setIndex(editor, dsp, blockName, slot, flags = 0x80000000) {
@@ -831,7 +856,7 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo, canRedo, canUndo,
+  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, markSnapshotName, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo, canRedo, canUndo,
            removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode };
 }
 

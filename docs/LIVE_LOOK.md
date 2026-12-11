@@ -426,6 +426,19 @@ Nick's rule (December 10: "Yes, wait for Save"):
 - **Loading the same preset again** to drop its changes: the round only ends when another preset loads, so the draft stays until then.
 - **A save made on the Floor itself, and importing or pasting over the loaded preset:** these were not checked against HX Edit's events. If HX Edit reports them the way it reports its own save or a load, they are covered; if not, the draft stays until the next preset change, which drops it. This needs a live check.
 
+**A look change alone doesn't make the preset changed in HX Edit** (live run, 2026-12-10). Save stays greyed, the name isn't italic, and nothing warns on leaving, so a draft can't be kept without another change. What the static reading of HX Edit.exe 3.82 found:
+- There is no edit-buffer notification or string for a changed or dirty preset. The `EditBuffer_*` names cover parameters, contents, saves, loads and the cursor; there is also `UndoBuffer_Changed`.
+- Save (`0x5159b0`, editor vtable +0x118) hands the work to the engine (`editor+0x124`) and checks no changed state on the way.
+- The parameter setter (`0x5178c0`) records an undo step for any write with the top flag bit set, through the undo buffer at `editor+0x270` (`0x291700`), and no equal-value check was seen before it. The undo clear (`0x291b20`) posts a notification of its own.
+- So HX Edit's changed state most likely follows its undo history, but that is not confirmed. A knob nudge (one undo step) made the preset saveable in the live run.
+- HX Edit runs a menu command, Save Preset (32779, Ctrl+S) included, without asking whether the menu item is enabled (`menu_row.js`). The Workbench's Save button sends Ctrl+S and is never greyed. Whether Save Preset then saves a preset HX Edit sees as unchanged is not known.
+
+The live try, behind `"lookMarksPreset": true` in settings.json (off by default):
+- When a look draft is made on the loaded preset, the snapshot shown has its own name written back unchanged, with the single-change flag (`target_binding.markSnapshotName`): one undo step that changes nothing of the sound and nothing the player sees. The Floor gets the same name again.
+- If the draft goes away on the same preset (the look set back to the saved one), that step is undone, but only while HX Edit's undo position is still exactly where the mark left it (`focusLookUnmark`). Otherwise the mark stays, and the preset is simply one the player can save or leave.
+- A save keeps the mark's step (the name is unchanged). Leaving the preset drops it with the rest of the unsaved preset.
+- `trace.log`: `lookDraft mark` (asked), `toneTrace` with stage `look-mark` (`undo: [before, after]`), `look-unmark`, or `look-unmark-skipped`.
+
 **The firmware** (`m4/focus_emmc.s`): Focus View reads the store header into `HDR` and the scene table into `STB` once, on its first call after the Floor starts (`fe_state` / `fe_sbstate`: 0 → 1 or 2, never reset while it runs). Nothing reloads them while HX Edit runs, so a draft stays on the screen until a save, a discard or a restart.
 - A restart reads the card, so the screen then shows the saved look and the draft is gone from it. The worker notices only when it reads the Floor again: at its next save (`stale`), or when HX Edit asks it to after a reconnect (`forget`). Even then the draft isn't put back until it changes again, and HX Edit and the chip may say "On your Floor" while the screen shows the saved look. This is a known gap, the same as stage 1's after a restart.
 

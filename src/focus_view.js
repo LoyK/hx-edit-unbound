@@ -390,6 +390,13 @@ function focusPresetNames(names, preset) {
 // usable after FOCUS_LOOK_GIVE_UP_MS: failed. Never another setlist's names under this one's.
 // A slow first answer is not a failure (live check 2026-11-24 10:13: the first look after a launch took ~2.7 s, the
 // later ones 0.6-0.9 s): FOCUS_LOOK_SAME_MS is 6 s, and a look called failed that way keeps being watched (watch) until
+// Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", a live try): the undo step that marked
+// the preset changed for a look draft (mark: {key, at}, HX Edit's undo position right after it) is undone only on the
+// same preset and only while nothing came after it: the position still exactly there. Anything else leaves it.
+function focusLookUnmark(mark, key, at) {
+  return !!mark && typeof key === 'string' && mark.key === key && Number.isInteger(at) && at === mark.at;
+}
+
 // FOCUS_LOOK_LATE_MS: rows that then change from what the list showed before, and settle, turn it into ok by itself.
 // look: {setlist, at, before, last, lastAt, same, state: 'reading'}; names: the list's rows now (namView.presetNames).
 const FOCUS_LOOK_SETTLE_MS = 500, FOCUS_LOOK_SAME_MS = 6000, FOCUS_LOOK_GIVE_UP_MS = 8000, FOCUS_LOOK_LATE_MS = 30000;
@@ -569,6 +576,33 @@ function installFocusView(options, parts) {
   // the name (the loaded preset's header, or its row in HX Edit's list) or RENAME_PRESET_MS has passed: the outcome stays
   // in the state ("presetRename") for the page until the next one.
   let renaming = null;
+  let lookMark = null;        // the look draft's mark (focusLookUnmark): {key, at}
+  function lookMarkCommand(command) {
+    // Look sync, "lookMarksPreset" (target_binding markSnapshotName): a look draft marks the preset changed in HX Edit
+    // with one undo step that changes nothing; the draft gone on the same preset, with nothing after it, undoes it.
+    const undoIndex = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    if (editor.isNull()) { send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark-skipped', action: command.action}); return; }
+    if (command.action === 'markLook') {
+      endDrag('a look mark');
+      const before = undoIndex();
+      targetBinding.markSnapshotName(editor, command.index);
+      lookMark = {key: command.key, at: undoIndex()};
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark', key: command.key, index: command.index, undo: [before, lookMark.at]});
+      return;
+    }
+    const mark = lookMark, at = undoIndex();
+    lookMark = null;
+    if (!focusLookUnmark(mark, command.key, at)) {
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark-skipped', key: command.key, at, mark});
+      return;
+    }
+    try {
+      targetBinding.undo(editor);
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark', key: command.key, undo: [at, undoIndex()]});
+    } catch (error) {
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark-failed', error: String(error.message)});
+    }
+  }
   const RENAME_PRESET_MS = 8000;
   const CLEAR_MS = 8000;
   const CLEAR_REFUSED = {
@@ -1036,6 +1070,8 @@ function installFocusView(options, parts) {
           if (result.refused) clearNote = {text: (CLEAR_REFUSED[result.refused] || CLEAR_REFUSED.bad)(result.slots || []), at: Date.now()};
           else clearing = {slots: result.cleared, until: Date.now() + CLEAR_MS};
           changed = true;
+        } else if (command.action === 'markLook' || command.action === 'unmarkLook') {
+          lookMarkCommand(command);
         } else if (command.action === 'preset') {
           // Another preset: a drag left open is closed on this preset first, then the launcher asks the Floor
           // for it (a Program Change, as a footswitch; HX Edit follows on its own).
@@ -1426,6 +1462,11 @@ function installFocusView(options, parts) {
       } else if (on && value.action === 'rename' && value.what === 'snapshot' && Number.isInteger(value.index) && value.index >= 0 && value.index <= 7 &&
                  typeof value.name === 'string' && /^[\x20-\x7e]{1,10}$/.test(value.name) && writes.length < 32) {
         writes.push({action: 'rename', index: value.index, name: value.name});
+        queued = false; ask();
+      } else if (on && ['markLook', 'unmarkLook'].includes(value.action) && typeof value.key === 'string' && /^\d{1,2}:\d{1,3}$/.test(value.key) &&
+                 (value.action === 'unmarkLook' || (Number.isInteger(value.index) && value.index >= 0 && value.index <= 7)) && writes.length < 32) {
+        // (look sync, "lookMarksPreset": the look draft's mark, lookMarkCommand)
+        writes.push({action: value.action, key: value.key, index: value.index});
         queued = false; ask();
       } else if (on && ['undo', 'redo'].includes(value.action) && writes.length < 32) {
         writes.push({action: value.action});

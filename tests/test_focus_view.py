@@ -809,7 +809,7 @@ class ScriptTests(unittest.TestCase):
         self.assertNotIn('look.presets[', look)                                      # the panel never edits the looks itself
         self.assertNotIn('localStorage', page)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        for piece in ('changed = focus.changed_look(value, nam_catalog.load_settings())', 'nam_catalog.save_setting(key, kept)',
+        for piece in ('changed = focus.changed_look(value, before)', 'nam_catalog.save_setting(key, kept)',
                       'focus.show_look(nam_catalog.load_settings())'):
             self.assertIn(piece, launcher)
         # look sync stage 1: no "Save for the Floor" (it wrote floor-store.json, which nothing in HX Edit reads); each tab

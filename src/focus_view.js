@@ -396,6 +396,12 @@ function focusPresetNames(names, preset) {
 function focusLookUnmark(mark, key, at) {
   return !!mark && typeof key === 'string' && mark.key === key && Number.isInteger(at) && at === mark.at;
 }
+// ... and taken back only by HX Edit's undo clear (target_binding clearUndo: an Undo of the step would send the whole
+// preset to the Floor), so only while the mark is HX Edit's whole history: nothing to undo before it (alone), nothing to
+// redo after it, and its step the one to undo now. Otherwise the preset stays marked: the user saves it or leaves it.
+function focusLookClear(mark, key, at, can) {
+  return focusLookUnmark(mark, key, at) && mark.alone === true && !!can && can.undo === true && can.redo === false;
+}
 
 // FOCUS_LOOK_LATE_MS: rows that then change from what the list showed before, and settle, turn it into ok by itself.
 // look: {setlist, at, before, last, lastAt, same, state: 'reading'}; names: the list's rows now (namView.presetNames).
@@ -579,28 +585,37 @@ function installFocusView(options, parts) {
   let lookMark = null;        // the look draft's mark (focusLookUnmark): {key, at}
   function lookMarkCommand(command) {
     // Look sync, "lookMarksPreset" (target_binding markChanged): a look draft marks the preset changed in HX Edit with
-    // one empty undo step (nothing written); the draft gone on the same preset, with nothing after it, undoes it.
+    // one empty undo step (nothing written); the draft gone on the same preset takes it back by HX Edit's undo clear
+    // when the mark is its whole history (focusLookClear), else leaves it.
     const undoIndex = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
     if (editor.isNull()) { send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark-skipped', action: command.action}); return; }
     if (command.action === 'markLook') {
       endDrag('a look mark');
+      let alone = null;
+      try { alone = targetBinding.canUndo(editor) === false; } catch (_) { alone = null; }
       const undo = targetBinding.markChanged(editor);
-      // (kept only when the position moved: else there is no step of ours to take back)
-      lookMark = Number.isInteger(undo[0]) && Number.isInteger(undo[1]) && undo[1] !== undo[0] ? {key: command.key, at: undo[1]} : null;
+      // (kept only when the position moved: else there is no step of ours to take back. alone: nothing to undo before
+      // it, so the mark is HX Edit's whole history)
+      lookMark = Number.isInteger(undo[0]) && Number.isInteger(undo[1]) && undo[1] !== undo[0] ?
+        {key: command.key, at: undo[1], from: undo[0], alone} : null;
       let can = null;
       try { can = targetBinding.canUndo(editor); } catch (_) { can = null; }
-      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark', key: command.key, undo, canUndo: can});
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark', key: command.key, undo, canUndo: can, alone});
       return;
     }
     const mark = lookMark, at = undoIndex();
     lookMark = null;
-    if (!focusLookUnmark(mark, command.key, at)) {
-      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark-skipped', key: command.key, at, mark});
+    const can = {undo: null, redo: null};
+    try { can.undo = targetBinding.canUndo(editor); can.redo = targetBinding.canRedo(editor); } catch (_) { /* unread: kept */ }
+    if (!focusLookClear(mark, command.key, at, can)) {
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark-skipped', key: command.key, at, mark, can});
       return;
     }
     try {
-      targetBinding.undo(editor);
-      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark', key: command.key, undo: [at, undoIndex()]});
+      targetBinding.clearUndo(editor);
+      let after = null;
+      try { after = targetBinding.canUndo(editor); } catch (_) { after = null; }
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark', key: command.key, undo: [at, undoIndex()], canUndo: after});
     } catch (error) {
       send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark-failed', error: String(error.message)});
     }

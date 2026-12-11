@@ -371,7 +371,8 @@ class LookRoundTests(unittest.TestCase):
 class LookMarkTests(unittest.TestCase):
     """A live try (settings.json "lookMarksPreset", off by default): a look change alone leaves the preset unchanged in
     HX Edit, so a look draft marks it changed with one empty undo step (nothing written), and a draft gone on the same
-    preset takes that step back while nothing came after it."""
+    preset takes that step back by HX Edit's undo clear, only while the step is HX Edit's whole history (an Undo of it
+    would send the whole preset to the Floor)."""
 
     STATE = {'preset': {'setlist': 0, 'number': 5, 'name': 'Clean'}, 'snapshot': 1, 'snapshots': ['A', 'B', 'C']}
     ON = {'lookMarksPreset': True}
@@ -411,15 +412,40 @@ class LookMarkTests(unittest.TestCase):
         self.assertEqual(run_js_source(piece, f'{json.dumps(cases)}.map(c => focusLookUnmark(...c))'),
                          [True, False, False, False, False])
 
+    def test_unmark_clears_only_a_mark_that_is_the_whole_history(self):
+        source = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+        piece = source[source.index('function focusLookUnmark('):source.index('// FOCUS_LOOK_LATE_MS')]
+        mark = {'key': '0:5', 'at': 7, 'from': 6, 'alone': True}
+        cases = [[mark, '0:5', 7, {'undo': True, 'redo': False}],
+                 [dict(mark, alone=False), '0:5', 7, {'undo': True, 'redo': False}],   # (steps before it: kept)
+                 [dict(mark, alone=None), '0:5', 7, {'undo': True, 'redo': False}],    # (not known: kept)
+                 [mark, '0:5', 7, {'undo': True, 'redo': True}],                       # (a step after it was undone)
+                 [mark, '0:5', 7, {'undo': False, 'redo': False}],                     # (nothing to undo: not ours)
+                 [mark, '0:5', 7, {'undo': None, 'redo': None}],                       # (unread)
+                 [mark, '0:5', 8, {'undo': True, 'redo': False}],                      # (a step after it)
+                 [mark, '0:6', 7, {'undo': True, 'redo': False}]]
+        self.assertEqual(run_js_source(piece, f'{json.dumps(cases)}.map(c => focusLookClear(...c))'),
+                         [True, False, False, False, False, False, False, False])
+
     def test_wiring(self):
         binding = (ROOT / 'target_binding.js').read_text(encoding='utf-8').replace('\r\n', '\n')
-        mark = binding[binding.index('  function markChanged(editor) {'):binding.index('  // HX Edit\'s IR blocks')]
+        mark = binding[binding.index('  function markChanged(editor) {'):binding.index('  function clearUndo(editor) {')]
         # (one empty undo step: HX Edit's own open with the top bit, then its close; nothing written between)
         self.assertLess(mark.index('open(editor, 0x80000000);'), mark.index('close(editor, 0);'))
         code = '\n'.join(line for line in mark.splitlines() if not line.strip().startswith('//'))
         self.assertNotRegex(code, r'write|setValue|rename')
         self.assertIn('markChanged,', binding[binding.rindex('  return { capture'):])
         self.assertNotIn('markSnapshotName', binding)
+        # (the un-mark: HX Edit's undo clear on its undo buffer, checked first; never its Undo, which sends the preset)
+        clear = binding[binding.index('  function clearUndo(editor) {'):binding.index('  // HX Edit\'s IR blocks')]
+        self.assertIn("buffer.readPointer().equals(base.add(0x8fa0a4))", clear)
+        self.assertIn("base.add(0x291b20)", clear)
+        self.assertIn('clearUndo,', binding[binding.rindex('  return { capture'):])
+        view_mark = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+        command = view_mark[view_mark.index('  function lookMarkCommand(command) {'):view_mark.index('  const RENAME_PRESET_MS')]
+        self.assertIn('targetBinding.clearUndo(editor);', command)
+        self.assertNotIn('targetBinding.undo(', command)
+        self.assertIn('focusLookClear(mark, command.key, at, can)', command)
         view = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
         self.assertIn("} else if (command.action === 'markLook' || command.action === 'unmarkLook') {", view)
         self.assertIn("} else if (on && ['markLook', 'unmarkLook'].includes(value.action)", view)

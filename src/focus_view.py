@@ -374,7 +374,7 @@ LOOK_MARK_KEY = 'lookMarksPreset'
 
 def look_mark_step(before, after, state=None):
     """Look sync, a live try (settings.json "lookMarksPreset": true; off by default): a look change alone leaves the
-    preset unchanged in HX Edit (Save greyed, no italic name: they follow its undo history), so a draft could not be
+    preset unchanged in HX Edit (Save greyed, no yellow dot: they follow its undo history), so a draft could not be
     kept without another change. -> the focus_view.js command for a look change (the settings before and after it), or
     None:
     - a draft made on the loaded preset (none before, or another preset's): {"action": "markLook", key} (one empty

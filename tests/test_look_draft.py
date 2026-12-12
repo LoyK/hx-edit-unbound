@@ -216,6 +216,13 @@ class DraftPacksStateTests(unittest.TestCase):
             live = {'phase': 'ready', 'ram': 'live', 'draft': True, 'saving': False, 'missing': [], 'scenes': []}
             shown = floor_send.packs_state(self.library, FakeMemory(), open_draft, None, 1000, live=live)
             self.assertEqual(shown['chip'], {'key': 'draft', 'tone': 'ok', 'shown': True})
+            # (its block looks wait for Focus View's block table: not all on the Floor's screen, whatever the header's)
+            for ram in ('live', 'next-open'):
+                waits = floor_send.packs_state(self.library, FakeMemory(), open_draft, None, 1000,
+                                               live=dict(live, ram=ram, blocks='next-open'))
+                self.assertEqual(waits['chip'], {'key': 'draft', 'tone': 'ok', 'shown': False, 'opens': True})
+            there = floor_send.packs_state(self.library, FakeMemory(), open_draft, None, 1000, live=dict(live, blocks='live'))
+            self.assertEqual(there['chip'], {'key': 'draft', 'tone': 'ok', 'shown': True})
         # older Floor tools: stage 1, no draft
         state = self.in_step(open_draft)
         self.assertEqual((state['drafts'], state['draft'], state['chip']['key']), (False, False, 'in-step'))
@@ -243,10 +250,16 @@ class WordsTests(unittest.TestCase):
                                  'On your Floor at once.', 'On your Floor when HX Edit closes.'])
 
     def test_the_draft_chip(self):
-        words = run_js_source(self.source(), "[true, false].map(shown => P.chipView({chip: {key: 'draft', tone: 'ok', shown}}))")
+        chips = [{'shown': True}, {'shown': False}, {'shown': False, 'opens': True}]
+        words = run_js_source(self.source(), f"{json.dumps(chips)}.map(c => P.chipView({{chip: Object.assign({{key: 'draft', tone: 'ok'}}, c)}}))")
         self.assertEqual([(w['lead'], w['rest'], w['tone']) for w in words],
                          [('On your Floor', ' · save the preset to keep it', 'ok'),
-                          ('Only in HX Edit', ' · save the preset to keep it', 'ok')])
+                          ('Only in HX Edit', ' · save the preset to keep it', 'ok'),
+                          # (its block looks wait for Focus View's block table: never "On your Floor" meanwhile)
+                          ('Shows on your Floor when Focus View opens', ' · save the preset to keep it', 'ok')])
+        # the saving chip with block looks waiting (floor_live.chip gives it ram "next-open")
+        live = run_js_source(self.source(), "P.chipView({chip: {key: 'live', tone: 'ok', saving: true, ram: 'next-open'}})")
+        self.assertEqual((live['lead'], live['rest']), ('Saving on your Floor', ' · it shows when Focus View opens'))
 
 
 class WiringTests(unittest.TestCase):

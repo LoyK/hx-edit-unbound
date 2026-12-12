@@ -1571,12 +1571,17 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
         chip = floor_live.chip(live, chip, pending)
     # Look sync, stage 2: the loaded preset's look not saved yet (focus_view.look_draft). "Floor up to date" would hide
     # it (changing only a look doesn't mark the preset changed in HX Edit), so the chip says it instead; shown: the live
-    # look put it on the Floor's screen.
+    # look put it on the Floor's screen. opens: its block looks wait for Focus View's block table (the tools' blocks
+    # "next-open": Focus View has drawn no block since the Floor started), so it is not all there yet.
     import focus_view
     drafts = drafts_on(settings)
     draft = drafts and focus_view.look_draft(settings) is not None
     if draft and chip is not None and chip['key'] == 'in-step':
-        chip = {'key': 'draft', 'tone': 'ok', 'shown': bool(live_on and (live or {}).get('draft') and (live or {}).get('ram') == 'live')}
+        drafted = bool(live_on and (live or {}).get('draft'))
+        opens = drafted and (live or {}).get('blocks') == 'next-open'
+        chip = {'key': 'draft', 'tone': 'ok', 'shown': drafted and (live or {}).get('ram') == 'live' and not opens}
+        if opens:
+            chip['opens'] = True
     return {'choice': choice, 'rows': rows, 'follow': follow, 'drafts': drafts, 'draft': draft, 'blocks': blocks_on(settings),
             # (the live look runs: a look change goes to the Floor by itself, no Apply now; docs/LIVE_LOOK.md)
             'live': live_on, 'live_state': live if live_on else None,

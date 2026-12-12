@@ -85,7 +85,7 @@ class LiveLook:
         self.gave_up = False            # none again this session
         self.last_kind = None           # the worker's last event ("gone": it ended because the link went)
         self.state = {'phase': 'off', 'ram': None, 'icons_ram': None, 'saving': False, 'missing': [], 'scenes': [],
-                      'why': None, 'text': '', 'draft': False}
+                      'why': None, 'text': '', 'draft': False, 'blocks': None}
 
     # ---- what Art packs shows
     def view(self):
@@ -369,7 +369,7 @@ class LiveLook:
         folder = self.folder()
         self.last_kind = kind
         if kind == 'state':
-            self._set(phase='ready', ram=event.get('ram'), icons_ram=event.get('icons_ram'), why=None)
+            self._set(phase='ready', ram=event.get('ram'), icons_ram=event.get('icons_ram'), why=None, blocks=None)
         elif kind == 'live' and event.get('not_saving'):
             # (the worker stopped saving after a save that failed for a reason that stays: the change is on the
             # Floor's screen, not saved there. The look stays pending (Apply now), nothing is marked applied, and the
@@ -381,7 +381,7 @@ class LiveLook:
             self._set(phase='error', why=event['not_saving'], ram=event.get('ram'), icons_ram=event.get('icons_ram'),
                       saving=False, missing=floor_send.missing_slots({'event': 'look', 'missing_captures':
                                                                       event.get('missing_captures')}, store) or [],
-                      scenes=[], text=event.get('message') or '', draft=bool(event.get('draft')))
+                      scenes=[], text=event.get('message') or '', draft=bool(event.get('draft')), blocks=event.get('blocks'))
             floor_send.note_draft(folder, look if event.get('draft') else None)
         elif kind == 'live':
             store, look = self._take(event.get('look'))
@@ -399,7 +399,8 @@ class LiveLook:
                                                store) or []
             self.failures, self.hold_until = 0, None
             self._set(phase='ready', ram=event.get('ram'), icons_ram=event.get('icons_ram'), saving=bool(event.get('saving')),
-                      missing=missing, scenes=[], text=event.get('message') or '', draft=bool(event.get('draft')))
+                      missing=missing, scenes=[], text=event.get('message') or '', draft=bool(event.get('draft')),
+                      blocks=event.get('blocks'))     # ("next-open": its block looks wait for Focus View's table)
             # (a draft on the Floor's screen: the close puts the saved look back there, floor_send.apply_look)
             floor_send.note_draft(folder, look if event.get('draft') else None)
             if not event.get('saving'):
@@ -418,6 +419,8 @@ class LiveLook:
                     saving = self.on_floor is not None and self.on_floor != event.get('look') and \
                         self._saved_part(self.on_floor) not in settled
             self._set(saving=saving, ram=event.get('ram'), icons_ram=event.get('icons_ram'))
+            if 'blocks' in (event.get('late') or []):
+                self._set(blocks='live')            # (the save caught Focus View's block table up: the look shown is there)
             if isinstance(event.get('manifest'), dict):
                 floor_send.note_look({'event': 'look', 'manifest': event['manifest']}, folder)
         elif kind == 'error':
@@ -494,8 +497,10 @@ def chip(live, chip_now, pending):
         return {'key': 'live-missing', 'tone': 'ok', 'slots': live['missing'], 'saving': bool(live.get('saving'))}
     if live.get('phase') == 'reading' and (pending or live.get('saving')):
         return {'key': 'live', 'tone': 'wait', 'reading': True}
+    # (block looks waiting for Focus View's block table: not on the Floor's screen yet, as a header not read yet)
+    ram = 'next-open' if live.get('blocks') == 'next-open' and live.get('ram') == 'live' else live.get('ram')
     if live.get('saving') or (chip_now or {}).get('key') == 'look':
-        return {'key': 'live', 'tone': 'ok', 'saving': True, 'ram': live.get('ram')}
+        return {'key': 'live', 'tone': 'ok', 'saving': True, 'ram': ram}
     if live.get('ram') in ('next-open', 'restart') and (chip_now or {}).get('key') == 'in-step':
         return dict(chip_now, ram=live['ram'])
     return chip_now

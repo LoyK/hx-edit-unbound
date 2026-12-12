@@ -515,7 +515,9 @@
         return {tone: 'wait', lead: '', rest: ((c.slots || []).length ? (c.slots.length === 1 ? 'Slot ' + c.slots[0] + '’s picture' : plural(c.slots.length, 'capture') + '’ pictures') : 'A capture picture') + ' not on the Floor yet', actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
       // (look sync, stage 2: the loaded preset's look is not saved yet; "Floor up to date" would hide it, and changing only
       // a look doesn't mark the preset changed in HX Edit. shown: the live look put it on the Floor's screen)
-      case 'draft': return c.shown ? {tone: 'ok', lead: 'On your Floor', rest: ' · save the preset to keep it'}
+      // (opens: its block looks wait for Focus View's block table, read when Focus View first draws a block)
+      case 'draft': return c.opens ? {tone: 'ok', lead: 'Shows on your Floor when Focus View opens', rest: ' · save the preset to keep it'}
+        : c.shown ? {tone: 'ok', lead: 'On your Floor', rest: ' · save the preset to keep it'}
         : {tone: 'ok', lead: 'Only in HX Edit', rest: ' · save the preset to keep it'};
       case 'not-connected': return {tone: 'off', lead: '', rest: 'Floor not connected'};
       case 'unsupported': return {tone: 'off', lead: '', rest: 'Floor firmware without Art packs'};

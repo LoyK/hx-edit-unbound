@@ -284,6 +284,27 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(worker.asked, ['quit'])
         self.assertFalse(live.running())
 
+    def test_block_looks_waiting_for_focus_views_table(self):
+        """The tools say a look's block looks wait for Focus View's block table (blocks "next-open"): the view keeps it, the
+        saving chip says it shows when Focus View opens, and a save that caught the table up (late "blocks") clears it."""
+        live = self.live()
+        live.start()
+        self.answer(live, event='state', ram='live', icons_ram='live')
+        live.change()
+        self.answer(live, event='live', look=self.look(), ram='live', writes=0, bytes=0, requests=0, ms=12, saving=True,
+                    missing_captures=[], draft=True, blocks='next-open')
+        self.assertEqual(live.view()['blocks'], 'next-open')
+        self.assertEqual(floor_live.chip(live.view(), {'key': 'look'}, True), {'key': 'live', 'tone': 'ok', 'saving': True, 'ram': 'next-open'})
+        self.answer(live, event='saved', look=self.look(), emmc=['scene table'], manifest=None, late=['blocks'], ram='live',
+                    icons_ram='live')
+        self.assertEqual(live.view()['blocks'], 'live')
+        # (the table appeared while idle: the tools say the same look again, now there)
+        self.answer(live, event='live', look=self.look(), ram='live', writes=1, bytes=8, requests=4, ms=12, saving=False,
+                    missing_captures=[], draft=True, blocks='live')
+        self.assertEqual(live.view()['blocks'], 'live')
+        self.answer(live, event='state', ram='live', icons_ram='live')
+        self.assertIsNone(live.view()['blocks'], 'a new read knows nothing of it yet')
+
     def test_next_open_and_restart_words(self):
         for ram in ('next-open', 'restart'):
             chip = floor_live.chip({'phase': 'ready', 'saving': True, 'ram': ram, 'missing': [], 'scenes': []}, {'key': 'look'}, True)

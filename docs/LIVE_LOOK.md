@@ -488,10 +488,17 @@ the block's entry.
   Undo, Redo and the mark are the preset's.
 - **"Amp default"** inside a preset with a background is `{"default": true}`, the table's `0xfe`: the block keeps the
   default for its kind. Without a preset background it says nothing and is not kept (`tidy_looks`).
-- **The panel.** Focus Mode and the Workbench have one panel for the selected block in place of the This block / This
-  preset / Defaults tabs: where its background comes from (its kind's default, this preset's, its own; the one in force
-  marked), a grid that gives it its own, and **Use for every <kind>** / **Use for the whole preset**. The Art packs tab
-  stays.
+- **The panel** (v2, Nick's layout of 2026-12-12). Focus Mode and the Workbench have the same panel: one question, one
+  grid. The header has the block, its kind and the preset, the Floor's one status line and one **Art packs** button.
+  Under the preview: "Background: <name>" and "Picture: <name>", each with where it comes from. Then **Background |
+  Picture**, **Apply to** one level (**This block**, **Whole preset**, **Every <kind>**, each with its value, the one the
+  Floor shows marked "· showing"; a picture has This block only), a hint, and one grid that sets the value at that
+  level. Its first tile clears it (Follow the preset / No preset background). "Clear every look in this preset" shows
+  under the grid for Whole preset when the preset has block looks. The words are `floor_packs.js` `lookWords`. One
+  status, said once: the chip says whether the Floor is in step (with a draft open, "On your Floor · save the preset to
+  keep it"); the footer says only what a change at the chosen level needs, and nothing while the chip already says it
+  (`lookWords.note`).
+  `{"default": true}` (a block on its kind's default in a preset with a background) has no control in this version.
 - **Without the table** (older firmware or tools): nothing of it is sent, the RAM at `0x29902400` is never written, and the
   panel's footer says "Shown here only: your Floor's firmware can't show a look for one block."
 - **Limits.** 383 block looks across all presets: the tools refuse more (`block-table-full`) and write nothing. A look is

@@ -555,6 +555,48 @@
     return '';
   }
 
+  // ---- the look panel's words (Focus Mode's and the Workbench's: one question, "Apply to", one grid) --------------
+  // A kind as the words say it: "Every amp", "The default for every reverb". key: floor_store.CATEGORY_LABELS' keys,
+  // "default" the kinds without a default of their own; label: its label there.
+  const KIND_WORDS = {'impulse response': 'IR', eq: 'EQ', dynamics: 'dynamics block', modulation: 'modulation block',
+                      pitchsynth: 'pitch/synth block', volumepan: 'volume/pan block', sendreturn: 'send/return block',
+                      input: 'input block', output: 'output block', default: 'other block'};
+  function kindWord(key, label) { return KIND_WORDS[key] || String(label || key || 'block').toLowerCase(); }
+  // The levels a look is set at: Background has the block (in this preset), the whole preset and every block of its
+  // kind; Picture has the block alone (a model's own picture is the art pack's, for every preset).
+  function lookLevels(part) { return part === 'picture' ? ['block'] : ['block', 'preset', 'kind']; }
+  const lookWords = {
+    kindWord,
+    levels: lookLevels,
+    level(level, word) { return level === 'block' ? 'This block' : level === 'preset' ? 'Whole preset' : 'Every ' + word; },
+    hint(level, part, word) {
+      if (part === 'picture') return 'Pick a picture for this block, in this preset';
+      return level === 'block' ? 'Pick a background for this block, in this preset'
+        : level === 'preset' ? 'Pick a background for every block in this preset'
+        : 'Pick the default background for every ' + word + ', in every preset';
+    },
+    // where what is shown comes from (from: 'own' | 'preset' | 'default'; a picture: 'own' | 'capture' | 'model')
+    from(from, word) {
+      return from === 'own' ? 'Set for this block only' : from === 'preset' ? 'From this preset'
+        : from === 'capture' ? 'The capture’s own picture' : from === 'model' ? 'The model’s own picture'
+        : 'The default for every ' + word;
+    },
+    follows(whole, word) { return whole ? 'Follows the preset' : 'Follows the ' + word + ' default'; },
+    clear(level, whole, word) { return level === 'block' ? (whole ? 'Follow the preset' : 'Follow the ' + word + ' default') : 'No preset background'; },
+    showing: ' · showing',
+    // The footer under the grid: what a change at this level needs from you. The chip says whether the Floor is in step;
+    // while it says the preset's look is a draft ("On your Floor · save the preset to keep it") the footer says nothing
+    // more for the levels the draft is about, so the two never say the same thing twice or disagree.
+    note(level, s) {
+      const scope = level === 'kind' ? 'defaults' : level;
+      const draftChip = !!(s && s.chip && s.chip.key === 'draft');
+      if (draftChip && (scope === 'preset' || (scope === 'block' && s.blocks))) return '';
+      return tabNote(scope, s);
+    },
+    none: 'None',
+    clearPreset: 'Clear every look in this preset',
+  };
+
   // ---- drawing -----------------------------------------------------------------------------------------------------
   function make(tag, cls, text) {
     const n = doc.createElement(tag);
@@ -708,12 +750,13 @@
       const v = chipView(api.state, local);
       el.hidden = !v;
       if (!v) { el.replaceChildren(); el.className = 'fchip'; return; }
-      el.className = 'fchip ' + v.tone + ((v.actions || []).length ? '' : ' plain');
+      el.className = 'fchip ' + v.tone + ((v.actions || []).some(a => !(options.ownPacks && a.do === 'packs')) ? '' : ' plain');
       const words = make('span');
       if (v.lead) words.append(make('b', '', v.lead));
       if (v.rest) words.append(make('span', '', v.rest));
       const kids = [make('i'), words];
-      for (const a of v.actions || []) {
+      // (a page with its own Art packs button says no to the chip's: options.ownPacks)
+      for (const a of (v.actions || []).filter(a => !(options.ownPacks && a.do === 'packs'))) {
         const b = make('button', a.link ? 'fchip-link' : a.ghost ? 'ap-ghost' : '', a.label);
         b.disabled = !!a.disabled;
         b.onclick = () => {
@@ -732,7 +775,7 @@
     return api;
   }
 
-  const out = {packsView, chipView, tabDot, tabNote, ArtPacks, FloorChip};
+  const out = {packsView, chipView, tabDot, tabNote, lookWords, ArtPacks, FloorChip};
   if (typeof window !== 'undefined') window.FloorPacks = out;
   if (typeof module !== 'undefined' && module.exports) module.exports = out;
 })();

@@ -1221,18 +1221,20 @@ class WiringTests(unittest.TestCase):
         script = '<script src="floor_packs.js"></script>'
         workbench_page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         focus_page = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
-        # The Workbench, Classic+ and Rig on stage: one drawLook; Art packs after a divider, the line in the other tabs
+        # The Workbench, Classic+ and Rig on stage: one drawLook; the header's one status line and one Art packs button
+        # (look panel v2, 2026-12-12: no tabs; the chip's own Art packs button is left out: ownPacks)
         self.assertIn(script, workbench_page)
-        self.assertIn("['block', 'This block'], ['packs', 'Art packs']]", workbench_page)
-        self.assertIn("if (scope === 'packs') { seg.append(el('span', 'div')); b.append(packsDot); }", workbench_page)
-        self.assertIn("if (lookScope === 'packs') { const box = el('div', 'flpacks'); box.append(packsBox.el); return [top, box]; }", workbench_page)
-        self.assertIn('  top.append(floorChip.el);\n  return [top, say, what, from, grid, foot];', workbench_page.replace('\r\n', '\n'))
+        self.assertIn("side.append(floorChip.el, packs);", workbench_page)
+        self.assertIn("FloorPacks.FloorChip(floorAsk, {ownPacks: true})", workbench_page)
+        self.assertIn("const box = el('div', 'flpacks'); box.append(packsBox.el); return [head, box];", workbench_page)
+        self.assertIn("return [head, part, apply, hint, grid, ...(under ? [under] : []), foot];", workbench_page)
         self.assertIn("else if (message.type === 'floor') { floorState(message.floor); return; }", workbench_page)
         self.assertEqual(workbench_page.count('function drawLook('), 1)
-        # Focus Mode's Change look: the fourth tab, the line in the header, no footer in Art packs
+        # Focus Mode's Change look: the block in the header, the status line and the one Art packs button under it, no
+        # footer in Art packs
         self.assertIn(script, focus_page)
-        self.assertIn('<span class="div"></span><button role="tab" data-tab="packs">Art packs</button>', focus_page)
-        self.assertIn('<header><h2>Look</h2><span id="lookChip"></span><button id="lookClose">Done</button></header>', focus_page)
+        self.assertIn('<header><div class="who" id="lookWho"><h2>Look</h2><small></small></div><button id="lookClose">Done</button></header>', focus_page)
+        self.assertIn('<div class="status"><span id="lookChip"></span><button id="lookPacks">Art packs</button></div>', focus_page)
         self.assertIn("if (lookTab === 'packs') pane.append(packsBox.el); else lookBlockTab(pane, block);", focus_page)
         self.assertIn('.look.packs > footer { display: none; }', focus_page)
         self.assertIn("else if (message.type === 'floor') { floorState(message.floor); return; }", focus_page)

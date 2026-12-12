@@ -178,8 +178,42 @@
   .flstage .cap b { font-size: 17px; font-weight: 600; font-stretch: 86%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .flstage .cap small { color: #ffb37a; font-size: 11.5px; white-space: nowrap; }
   .flstage.big { border-radius: 14px; } .flstage.big .cap { left: 20px; bottom: 16px; } .flstage.big .cap b { font-size: 26px; } .flstage.big .cap small { font-size: 13px; }
-  .flpanel { padding: 12px 18px 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; gap: 10px; min-width: 0; min-height: 0; height: 100%; }
-  .flpanel.packs { grid-template-rows: auto minmax(0, 1fr); }
+  .flpanel { padding: 12px 18px 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; height: 100%; }
+  .flpanel > * { flex: none; }
+  .flpanel > .flscope { align-self: flex-start; }
+  .flpanel > .flgrid, .flpanel > .flpics { flex: 0 1 auto; }
+  .flpanel > .flpacks { flex: 1 1 0; }
+  .flpanel > .flfoot { margin-top: auto; }
+  /* the header: the block, kind and preset; the Floor's one status line and the one Art packs button */
+  .flhd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+  .flwho { display: grid; min-width: 0; flex: 1 1 220px; line-height: 1.3; }
+  .flwho b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .flwho small { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .flside { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
+  .flside .fchip { min-width: 0; }
+  .flside .btn { flex: none; white-space: nowrap; }
+  .flside .btn.on { border-color: var(--ink); }
+  /* Apply to: three levels side by side, each with its value */
+  .flapply { display: grid; gap: 6px; }
+  .fllabel { color: var(--dim); font-size: 12px; }
+  .fllevels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .fllevels.one { grid-template-columns: minmax(0, 340px); }
+  .fllevels button { display: grid; gap: 2px; padding: 8px 12px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); text-align: left; min-width: 0; }
+  .fllevels button:hover { border-color: #5a606c; }
+  .fllevels button.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .fllevels button b, .fllevels button small { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 1.3; white-space: nowrap; }
+  .fllevels button b { font-weight: 600; }
+  .fllevels button .lvl, .fllevels button .val { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .fllevels button .showing { flex: none; color: #8fd18f; }
+  .fllevels button .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #8fd18f; }
+  .fllevels button small { color: var(--dim); font-size: 12px; }
+  .flhint { margin: 0; color: var(--dim); line-height: 1.45; }
+  .flclear { align-self: flex-start; }
+  /* under the preview: what the block shows, and where it comes from */
+  .flfacts { display: grid; gap: 8px; align-content: start; }
+  .flfacts p, .card .flfacts p { margin: 0; display: grid; grid-auto-flow: row; justify-items: start; gap: 0; line-height: 1.35; color: inherit; }
+  .flfacts p span { color: var(--dim); } .flfacts p b { color: var(--ink); font-weight: 600; }
+  .flfacts small { color: var(--dim); font-size: 11.5px; }
   .flpacks { overflow-y: auto; min-height: 0; padding: 2px 2px 14px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .fltop { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .fltop .sp { flex: 1; }
@@ -188,26 +222,6 @@
   .flscope button:hover { color: var(--ink); }
   .flscope button.on { background: var(--raise2); color: var(--ink); }
   .flscope .div { width: 1px; margin: 5px 4px; background: var(--line); }
-  .flsay { color: var(--dim); line-height: 1.45; }
-  .flsay b { color: var(--ink); font-weight: 600; }
-  .flwhat { display: flex; gap: 10px; flex-wrap: wrap; }
-  .flwhat button { display: grid; grid-template-columns: 54px auto; gap: 0 10px; align-items: center; padding: 6px 14px 6px 6px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); text-align: left; min-width: 190px; position: relative; }
-  .flwhat button:hover { border-color: #5a606c; }
-  .flwhat button.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
-  .flwhat button.changed::after { content: ''; position: absolute; right: 8px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: #f0c94a; }
-  .flwhat button > i, .flwhat button > img { width: 54px; height: 34px; border-radius: 6px; background: #000 center / cover no-repeat; display: block; object-fit: contain; }
-  .flwhat button > img { background: #0e1014; }
-  .flwhat button span { display: grid; line-height: 1.25; min-width: 0; }
-  .flwhat.flfrom button:disabled { opacity: .55; cursor: default; }
-  .flwhat.flfrom button:disabled:hover { border-color: var(--line); }
-  .flhow { margin: 2px 0 -4px; color: var(--dim); font-size: 12.5px; }
-  .flwhat button b { font-weight: 600; }
-  .flwhat button small { color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
-  .flkinds { display: flex; gap: 6px; flex-wrap: wrap; }
-  .flkinds button { height: 26px; padding: 0 11px; border-radius: 13px; background: var(--panel); border: 1px solid var(--line); color: var(--dim); display: flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 12px; }
-  .flkinds button:hover { color: var(--ink); }
-  .flkinds button.on { color: var(--ink); border-color: #b070e0; background: rgb(176 112 224 / .14); }
-  .flkinds button i { width: 6px; height: 6px; border-radius: 50%; background: #f0c94a; flex: none; }
   .flgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; align-content: start; overflow-y: auto; min-height: 0; padding: 2px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .flgrid button { position: relative; height: 62px; border-radius: 8px; overflow: hidden; background: #000 center / cover no-repeat; text-align: left; box-shadow: 0 0 0 1px var(--line); }
   .flgrid button::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, rgb(0 0 0 / .8)); }
@@ -1172,7 +1186,7 @@ const el = (tag, cls, words) => { const node = document.createElement(tag); if (
 // look changed: Apply now, behind). The same in every Floor look (Focus Mode's Change look and the classic Floor look
 // page too). One state from the launcher, {type: "floor"}; clicks go back as "floor" {do, variant?, choice?}.
 const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
-const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {openPacks: () => { lookScope = 'packs'; shownLook = ''; drawLook(); }});
+const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {ownPacks: true});   // (the page's one Art packs button)
 const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
 let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
@@ -3357,7 +3371,7 @@ function commitView(next, relaid) {
   syncStage();
   syncTool(); syncLevels();
   // (Floor look opened, in any layout: Art packs and the chip ask what the Floor has now)
-  if ([view.half, view.full].includes('look') && ![before.half, before.full].includes('look')) packsBox.refresh();
+  if ([view.half, view.full].includes('look') && ![before.half, before.full].includes('look')) { packsBox.refresh(); lookScope = 'block'; lookLevel = 'block'; }
   letLookGo();                                                    // (the Presets drawer or view left: HX Edit's list goes back)
 }
 // A block picked in the chain: HX Edit selects it (its own click on the chain); Levels in the lower half gives way to
@@ -3914,7 +3928,7 @@ function drawPresetGrid() {
 // with the live look, else when HX Edit closes). A preset's own look is kept only when the preset is saved (look sync,
 // focus_view.DRAFT_KEY): until then its background shows on the Floor's screen with the live look and never reaches the
 // card; one block's own look has no place on the Floor yet. floor_packs.js tabNote says so under each tab.
-let look = null, lookScope = 'block', lookPart = 'scene', lookKind = 'amp', lookFind = '', lookFollowed = '', shownLook = '';
+let look = null, lookScope = 'block', lookPart = 'scene', lookLevel = 'block', lookKind = 'amp', lookFind = '', lookFollowed = '', shownLook = '';
 const sceneThumb = name => { const sc = catalog.scenes[name]; return sc ? (sc.small ? sc.small.picture : sc.pictures[sc.pictures.length - 1]) : ''; };
 const sceneName = name => catalog.scenes[name] ? catalog.scenes[name].name : '';
 const usableScene = name => name && catalog.scenes[name] ? name : null;
@@ -3963,7 +3977,7 @@ function followBlock() {
   const now = current(), at = now ? now.dsp + ':' + now.id + ':' + now.model : '';
   if (at === lookFollowed) return;
   lookFollowed = at;
-  lookPart = 'scene'; lookFind = '';
+  lookPart = 'scene'; lookLevel = 'block'; lookFind = '';          // ("This block" again for every block picked)
   if (now && isChain(now) && look) lookKind = kindFor(now);
 }
 // The scenes by name; marked: the one these blocks would have anyway; none: a first cell for "no scene of its own"
@@ -3982,10 +3996,9 @@ function sceneGrid(now, pick, {marked = null, mark = 'Default', none = null} = {
 }
 // The block on its scene, as the Floor's Focus View and Focus Mode show it
 function lookStage(big) {
-  const block = lookBlock(), byKind = lookScope === 'defaults', mine = presetLook();
-  const fits = block && (!byKind || kindFor(block) === lookKind);
-  const scene = byKind ? defaultSceneOf(lookKind) : block ? blockScene(block).name : (mine && usableScene(mine.scene)) || defaultSceneOf('default');
-  const pic = fits ? {urls: lookPictures(block), name: title(block)} : byKind ? kindPicture(lookKind) : {urls: [], name: ''};
+  const block = lookBlock(), mine = presetLook(), fits = !!block;
+  const scene = block ? blockScene(block).name : (mine && usableScene(mine.scene)) || defaultSceneOf('default');
+  const pic = fits ? {urls: lookPictures(block), name: title(block)} : {urls: [], name: ''};
   const stage = el('div', 'flstage' + (big ? ' big' : '')), sc = catalog.scenes[scene], cap = el('div', 'cap');
   stage.style.backgroundImage = sc ? `url("${big ? sc.pictures[sc.pictures.length - 1] : sceneThumb(scene)}")` : '';
   if (pic.urls.length) stage.append(image(pic.urls, ''));
@@ -3994,96 +4007,119 @@ function lookStage(big) {
   return stage;
 }
 // Who the look is for (this block, this preset, the defaults), what to change, and the choices: Focus Mode's Change look
+// The look panel: one question ("Apply to" which level), one grid. Header: the block, the Floor's status, Art packs.
+const LW = FloorPacks.lookWords;
+const kindWordOf = block => { const key = kindFor(block); return LW.kindWord(key, kindLabel(key)); };
+// What a block shows, and where it comes from: {scene: {name, from}, picture: {name, from}}
+function lookFacts(block) {
+  const now = blockScene(block), given = givenPicture(block), taken = capture(block);
+  return {scene: {name: sceneName(now.name), from: LW.from(now.from, kindWordOf(block))},
+          picture: {name: given ? catalog.pictures[given].name : title(block), from: LW.from(given ? 'own' : taken && taken.icon ? 'capture' : 'model')}};
+}
+function lookFactsEl(block) {
+  const box = el('div', 'flfacts');
+  if (!block) return box;
+  const facts = lookFacts(block);
+  for (const [words, fact] of [['Background', facts.scene], ['Picture', facts.picture]]) {
+    const row = el('p'), line = el('span');
+    line.append(words + ': ', el('b', '', fact.name));
+    row.append(line, el('small', '', fact.from));
+    box.append(row);
+  }
+  return box;
+}
 function lookPanel() {
-  const block = lookBlock(), top = el('div', 'fltop'), seg = el('div', 'flscope'), say = el('div', 'flsay'), foot = el('div', 'flfoot');
-  for (const [scope, words] of [['block', 'This block'], ['packs', 'Art packs']]) {
-    const b = el('button', lookScope === scope ? 'on' : '', words);
-    b.onclick = () => { lookScope = scope; lookPart = 'scene'; shownLook = ''; drawLook(); };
-    if (scope === 'packs') { seg.append(el('span', 'div')); b.append(packsDot); }
-    seg.append(b);
-  }
-  top.append(seg, el('span', 'sp'));
-  if (lookScope === 'packs') { const box = el('div', 'flpacks'); box.append(packsBox.el); return [top, box]; }
-  const button = (words, onclick) => { const b = el('button', 'btn', words); b.onclick = onclick; return b; };
-  const perBlock = FloorPacks.tabNote('block', floorNow);
+  const block = lookBlock(), head = el('div', 'flhd'), who = el('div', 'flwho'), side = el('div', 'flside'), foot = el('div', 'flfoot');
+  const packs = el('button', 'btn' + (lookScope === 'packs' ? ' on' : ''), lookScope === 'packs' ? 'Back to the look' : 'Art packs');
+  packs.onclick = () => { lookScope = lookScope === 'packs' ? 'block' : 'packs'; shownLook = ''; drawLook(); };
+  if (lookScope !== 'packs') packs.append(packsDot);
+  side.append(floorChip.el, packs);
   const presetWords = () => number3(state.preset.number) + ' ' + (state.preset.name || '');
-  let what = el('div'), from = el('div'), grid = el('div');
-  if (!presetKey()) {
-    say.textContent = 'HX Edit has not said which preset this is yet.';
-  } else if (!block) {
-    say.textContent = 'Click a block in the chain to change its look.';
-  } else {
-    const m = model(block), now = blockScene(block), mine = presetLook(), whole = mine && usableScene(mine.scene), kept = keptLook();
-    const under = whole || defaultSceneOf(kindKeyOf(block)), given = givenPicture(block), shownId = given || ownPictureId(block);
-    const change = more => ask('look', {scope: 'block', preset: presetRef(), key: lookBlockKey(block), ...more});
-    say.append(el('b', '', title(block)), ' in ' + presetWords() + '. Only this block, only in this preset. Everything else keeps its look.');
-    if (kept && !mine) {                                       // a look is kept at this number under another name
-      say.append(' A look was kept at this number for “' + kept.name + '”. ');
-      const take = el('button', 'linkish', 'Use it for this preset'); take.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), adopt: true});
-      say.append(take);
-    }
-    what = el('div', 'flwhat');
-    const part = (id, words, picture, now, changed) => {
-      const b = el('button', (lookPart === id ? 'on' : '') + (changed ? ' changed' : '')), text = el('span');
-      text.append(el('b', '', words), el('small', '', now));
-      b.append(picture, text);
-      b.onclick = () => { lookPart = id; shownLook = ''; drawLook(); };
-      what.append(b);
-    };
-    const bg = el('i'); bg.style.backgroundImage = `url("${sceneThumb(now.name)}")`;
-    part('scene', 'Background', bg, sceneName(now.name), now.from === 'own');
-    part('picture', 'Picture', image(lookPictures(block), '', true, true), given ? catalog.pictures[given].name : title(block), !!given);
-    if (lookPart === 'scene') {
-      // Where its background comes from: the default for its kind, this preset's, or its own; the one in force marked
-      const key = kindFor(block), kindWords = key === 'default' ? 'other kind of block' : kindLabel(key).toLowerCase();
-      from = el('div', 'flwhat flfrom');
-      const source = (id, words, name, pick, none) => {
-        const b = el('button', now.from === id ? 'on' : ''), i = el('i'), text = el('span');
-        b.setAttribute('aria-pressed', now.from === id);
-        if (name) i.style.backgroundImage = `url("${sceneThumb(name)}")`;
-        text.append(el('b', '', words), el('small', '', name ? sceneName(name) : none));
-        b.append(i, text);
-        if (pick) b.onclick = pick; else b.disabled = true;
-        from.append(b);
-      };
-      source('default', key === 'default' ? 'Default' : kindLabel(key) + ' default', defaultSceneOf(kindKeyOf(block)), () => change(whole ? {default: true} : {scene: null}));
-      source('preset', 'This preset', whole, whole ? () => change({scene: null}) : null, 'No background of its own');
-      source('own', 'Its own', now.from === 'own' ? now.name : null, null, 'Pick one below');
-      from.prepend(el('p', 'flhow', 'This block’s background comes from'));
-      grid = sceneGrid(now.from === 'own' ? now.name : null, name => change({scene: name}), {marked: under, mark: whole ? 'Preset' : 'Default'});
-      // Widen what it shows now: every block of its kind (the defaults, kept at once), or the whole preset
-      const every = button('Use for every ' + kindWords, () => ask('look', {scope: 'default', category: key, scene: now.name}));
-      const all = button('Use for the whole preset', () => ask('look', {scope: 'preset', preset: presetRef(), scene: now.name}));
-      every.disabled = now.from === 'default'; all.disabled = now.name === whole;
-      top.append(every, all);
-      if (mine) top.append(button('Put this preset back on the defaults', () => ask('look', {scope: 'preset', preset: presetRef(), clear: true})));
-    } else {
-      // its own kind's pictures first; a search looks through all of them
-      grid = el('div', 'flpics');
-      const search = el('label', 'search'); search.innerHTML = ICON.search;
-      const input = el('input'); input.id = 'lookSearch'; input.type = 'search'; input.placeholder = 'Search the pictures'; input.value = lookFind; input.spellcheck = false; input.autocomplete = 'off';
-      const cells = el('div', 'cells'), group = isNam(block) ? 'NAM' : m.category;
-      const fill = () => {
-        const query = input.value.trim().toLowerCase();
-        lookFind = input.value;
-        const all = Object.entries(catalog.pictures || {}).filter(([, p]) => !query || p.name.toLowerCase().includes(query));
-        const list = (query ? all : all.filter(([id, p]) => p.group === group || id === shownId)).slice(0, 80);
-        cells.replaceChildren(...list.map(([id, p]) => {
-          const cell = el('button', id === shownId ? 'on' : ''); cell.title = p.name;
-          cell.append(image(p.urls, '', true, true));
-          cell.onclick = () => change({picture: id === ownPictureId(block) ? null : id});
-          return cell;
-        }));
-        if (!list.length) cells.append(el('p', '', 'Nothing matches that search.'));
-      };
-      input.oninput = fill; fill();
-      search.append(input); grid.append(search, cells);
-      if (given) top.append(button('Use its own', () => change({picture: null})));
-    }
-    foot.textContent = perBlock;
+  head.append(who, side);
+  if (lookScope === 'packs') {
+    who.append(el('b', '', 'Art packs'), el('small', '', 'Pictures for every model'));
+    const box = el('div', 'flpacks'); box.append(packsBox.el); return [head, box];
   }
-  top.append(floorChip.el);
-  return [top, say, what, from, grid, foot];
+  if (!presetKey() || !block) {
+    who.append(el('b', '', 'Floor look'), el('small', '', !presetKey() ? 'HX Edit has not said which preset this is yet.' : 'Click a block in the chain to change its look.'));
+    return [head];
+  }
+  const word = kindWordOf(block), key = kindFor(block), mine = presetLook(), whole = mine && usableScene(mine.scene), kept = keptLook();
+  const now = blockScene(block), own = ownLook(block), ownScene = usableScene(own.scene) && now.from === 'own' ? now.name : null;
+  const given = givenPicture(block), shownId = given || ownPictureId(block), taken = capture(block);
+  const change = more => ask('look', {scope: 'block', preset: presetRef(), key: lookBlockKey(block), ...more});
+  who.append(el('b', '', title(block)), el('small', '', kindLabel(kindFor(block)) + ' · in ' + presetWords()));
+  const levels = LW.levels(lookPart);
+  if (!levels.includes(lookLevel)) lookLevel = levels[0];
+  // 1. what is being changed
+  const part = el('div', 'flscope');
+  for (const [id, words] of [['scene', 'Background'], ['picture', 'Picture']]) {
+    const b = el('button', lookPart === id ? 'on' : '', words);
+    b.setAttribute('aria-pressed', lookPart === id);
+    b.onclick = () => { lookPart = id; shownLook = ''; drawLook(); };
+    part.append(b);
+  }
+  // 2. Apply to: the levels, each with its own value; the one the Floor shows marked
+  const apply = el('div', 'flapply'), row = el('div', 'fllevels' + (levels.length === 1 ? ' one' : ''));
+  const value = level => lookPart === 'picture' ? (given ? catalog.pictures[given].name : LW.from(taken && taken.icon ? 'capture' : 'model'))
+    : level === 'block' ? (ownScene ? sceneName(ownScene) : LW.follows(whole, word))
+    : level === 'preset' ? (whole ? sceneName(whole) : LW.none) : sceneName(defaultSceneOf(key));
+  const showing = lookPart === 'picture' ? 'block' : {own: 'block', preset: 'preset', default: 'kind'}[now.from];
+  for (const level of levels) {
+    // (label, then value: each one line; the level the Floor shows: a dot before the label, "· showing" after the value)
+    const b = el('button', lookLevel === level ? 'on' : ''), name = el('b'), line = el('small');
+    const shown = levels.length > 1 && level === showing;
+    if (shown) name.append(el('i', 'dot'));
+    name.append(el('span', 'lvl', LW.level(level, word)));
+    line.append(el('span', 'val', value(level)));
+    if (shown) line.append(el('span', 'showing', LW.showing));
+    b.setAttribute('aria-pressed', lookLevel === level);
+    b.append(name, line);
+    b.onclick = () => { lookLevel = level; shownLook = ''; drawLook(); };
+    row.append(b);
+  }
+  apply.append(el('span', 'fllabel', 'Apply to'), row);
+  // 3. the hint, and a look kept at this number under another name
+  const hint = el('p', 'flhint', LW.hint(lookLevel, lookPart, word));
+  if (kept && !mine) {
+    const take = el('button', 'linkish', 'Use it for this preset'); take.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), adopt: true});
+    hint.append(el('br'), 'A look was kept at this number for “' + kept.name + '”. ', take);
+  }
+  // 4. one grid: the chosen level's value marked; a click sets it at that level
+  let grid, under = null;
+  if (lookPart === 'scene') {
+    if (lookLevel === 'block') grid = sceneGrid(ownScene, name => change({scene: name}), {none: LW.clear('block', whole, word)});
+    else if (lookLevel === 'preset') grid = sceneGrid(whole, name => ask('look', {scope: 'preset', preset: presetRef(), scene: name}), {none: LW.clear('preset')});
+    else grid = sceneGrid(defaultSceneOf(key), name => ask('look', {scope: 'default', category: key, scene: name}));
+    // 5. only for the whole preset with block looks in it
+    if (lookLevel === 'preset' && mine && Object.keys(mine.blocks || {}).length) {
+      under = el('button', 'linkish flclear', LW.clearPreset);
+      under.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), clear: true});
+    }
+  } else {
+    // its own picture first, then its kind's; a search looks through all of them
+    grid = el('div', 'flpics');
+    const search = el('label', 'search'); search.innerHTML = ICON.search;
+    const input = el('input'); input.id = 'lookSearch'; input.type = 'search'; input.placeholder = 'Search the pictures'; input.value = lookFind; input.spellcheck = false; input.autocomplete = 'off';
+    const cells = el('div', 'cells'), group = isNam(block) ? 'NAM' : model(block).category, mineId = ownPictureId(block);
+    const fill = () => {
+      const query = input.value.trim().toLowerCase();
+      lookFind = input.value;
+      const all = Object.entries(catalog.pictures || {}).filter(([, p]) => !query || p.name.toLowerCase().includes(query));
+      const list = (query ? all : all.filter(([id, p]) => p.group === group || id === shownId || id === mineId)).sort(([a], [b]) => (b === mineId) - (a === mineId)).slice(0, 80);
+      cells.replaceChildren(...list.map(([id, p]) => {
+        const cell = el('button', id === shownId ? 'on' : ''); cell.title = id === mineId ? p.name + ' (its own)' : p.name;
+        cell.append(image(p.urls, '', true, true));
+        cell.onclick = () => change({picture: id === mineId ? null : id});
+        return cell;
+      }));
+      if (!list.length) cells.append(el('p', '', 'Nothing matches that search.'));
+    };
+    input.oninput = fill; fill();
+    search.append(input); grid.append(search, cells);
+  }
+  foot.textContent = LW.note(lookLevel, floorNow);
+  return [head, part, apply, hint, grid, ...(under ? [under] : []), foot];
 }
 function drawLook() {
   const full = view.full === 'look', half = !view.full && view.half === 'look';
@@ -4092,7 +4128,7 @@ function drawLook() {
   if (!look) { if (!body.querySelector('.waiting')) body.replaceChildren(el('div', 'waiting', 'Reading the looks…')); return; }
   followBlock();
   const now = current();
-  const key = JSON.stringify([full, lookScope, lookPart, lookKind, look, presetKey(), state.preset && state.preset.name, state.blocks.map(b => [b.dsp, b.id, b.model, b.slot]),
+  const key = JSON.stringify([full, lookScope, lookPart, lookLevel, look, presetKey(), state.preset && state.preset.name, state.blocks.map(b => [b.dsp, b.id, b.model, b.slot]),
                               now && [now.dsp, now.id], (state.captures || []).map(c => [c.slot, c.icon])]);
   if (key === shownLook && body.firstChild && !body.querySelector('.waiting')) return;
   shownLook = key;
@@ -4107,7 +4143,7 @@ function drawLook() {
     row.append(big, close);
     head.append(el('span', '', 'Floor look'), el('span', '', 'On the Floor and in Focus Mode'));
     reusable = gather(card);
-    try { card.replaceChildren(head, lookStage(false), el('span', 'hint', 'Click a block in the chain to see it here on its scene.'), row); } finally { reusable = null; }
+    try { card.replaceChildren(head, lookStage(false), lookBlock() ? lookFactsEl(lookBlock()) : el('span', 'hint', 'Click a block in the chain to see it here on its scene.'), row); } finally { reusable = null; }
     reusable = gather(body);
     try { panel.append(...lookPanel()); body.replaceChildren(panel); } finally { reusable = null; }
   } else {
@@ -4118,7 +4154,7 @@ function drawLook() {
     reusable = gather(body);
     try {
       strip.append(words, ...caps.slice(0, 10).map(c => { const img = image(captureUrls(c), '', true, true); img.title = c.name + ' (slot ' + c.slot + ')'; return img; }));
-      left.append(lookStage(true), el('span', 'note2', 'A small tile in the header goes back to the chain with that block.'), strip);
+      left.append(lookStage(true), lookFactsEl(lookBlock()), el('span', 'note2', 'A small tile in the header goes back to the chain with that block.'), strip);
       panel.append(...lookPanel());
       lk.append(left, panel);
       body.replaceChildren(lk);

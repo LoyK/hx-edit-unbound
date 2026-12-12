@@ -761,8 +761,8 @@ class ScriptTests(unittest.TestCase):
     def test_change_look_asks_the_launcher_which_keeps_it_and_sends_the_looks_back(self):
         page = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
         for piece in ("ask('look', {scope: 'block', preset: presetRef(), key, ...more})",
-                      "ask('look', {scope: 'preset', preset: presetRef(), scene: from.name})",
-                      "ask('look', {scope: 'default', category: kind.key, scene: from.name})", "message.type === 'look'",
+                      "ask('look', {scope: 'preset', preset: presetRef(), scene: name})",
+                      "ask('look', {scope: 'default', category: kind.key, scene: name})", "message.type === 'look'",
                       "const blockKey = block => isNam(block) && Number.isInteger(block.slot) ? 'slot:' + block.slot : block.model;",
                       "return kept && kept.name === (state.preset.name || '') ? kept : null;",
                       "showScene(sceneOf(block).name); showGear(block);"):
@@ -772,25 +772,30 @@ class ScriptTests(unittest.TestCase):
         views = page[page.index('<div class="views">'):page.index('<nav class="chain"')]
         self.assertLess(views.index('id="lookButton" aria-pressed="false"'), views.index('id="floorToggle"'))
         self.assertNotIn('class="tools"', page)
-        # one panel for the selected block (per-block looks): where its background comes from, the one in force marked,
-        # its kind's default even in a preset with a background, and the two that widen it; Art packs beside it
-        for piece in ("source('default', kind.title, defaultScene(block), () => change(whole ? {default: true} : {scene: null}));",
-                      "source('preset', 'This preset', whole, whole ? () => change({scene: null}) : null, 'No background of its own');",
-                      "b.setAttribute('aria-pressed', from.from === id);", "'Use for the whole preset'",
-                      '<button role="tab" data-tab="block">This block</button><span class="div"></span><button role="tab" data-tab="packs">Art packs</button>'):
-            self.assertIn(piece, look if piece.startswith("source") or piece.startswith("b.") or piece.startswith("'Use") else page)
-        # the starting background of the grid is outlined; a block's two choices keep their dot
-        for piece in ("cell.classList.add('start');", ".scenes button.start { outline: 2px dashed #8a8a8a; outline-offset: 1px; }",
-                      ".parts button.changed b::after"):
+        # look panel v2 (Nick, 2026-12-12): one question, one grid. Background | Picture, then "Apply to" one level (this
+        # block, the whole preset, every block of its kind), each with its value, the one the Floor shows marked; the
+        # grid sets the value at that level; its first tile clears it. No tabs: one Art packs button in the header.
+        for piece in ("const levels = LW.levels(lookPart);", "b.setAttribute('aria-pressed', lookLevel === level);",
+                      "if (shown) name.append(el('i', 'dot'));", "if (shown) line.append(el('span', 'showing', LW.showing));",
+                      "sceneGrid(ownScene, name => change({scene: name}), {none: LW.clear('block', whole, word)})",
+                      "{none: LW.clear('preset')}", "if (lookLevel === 'preset' && mine && Object.keys(mine.blocks || {}).length) {"):
+            self.assertIn(piece, look)
+        for piece in ('<div class="status"><span id="lookChip"></span><button id="lookPacks">Art packs</button></div>',
+                      "FloorPacks.FloorChip(floorAsk, {ownPacks: true})",
+                      "if (blockAt !== lookLevelAt) { lookLevelAt = blockAt; lookLevel = 'block'; }"):
             self.assertIn(piece, page)
+        for gone in ('role="tablist"', "source('preset'", 'Use for the whole preset', 'Put this preset back on the defaults', 'background comes from'):
+            self.assertNotIn(gone, page)
+        # the grid's chosen tile is outlined; the old "start" tag is not used by the look panel
+        self.assertIn(".scenes button.cur { box-shadow: 0 0 0 2px #fff; }", page)
         self.assertNotIn('.scope button.changed', page)                               # not on the tabs (the owner: a dot too many)
         # a picture of its own is not said in words in the preset's list (the owner: confusing); the picture itself shows it
         self.assertNotIn('Own picture', page)
         self.assertNotIn('small.pictured', page)
         # a background of its own that is the one the block would have anyway is not "its own"
         self.assertIn("if (own && own !== under) return {name: own, from: 'own'};", page)
-        # a row left open closes when its tab is left
-        self.assertIn("tab.onclick = () => { lookTab = tab.dataset.tab; lookKind = null; drawLook(true); };", page)
+        # the one Art packs button opens Art packs in the panel, and takes you back
+        self.assertIn("$('lookPacks').onclick = () => { lookTab = lookTab === 'packs' ? 'block' : 'packs'; lookKind = null; drawLook(true); };", page)
         # a NAM block's big line is its capture's name, the model the small one under it
         for piece in ("title.classList.toggle('named', !!taken);", ".title.named .capture { order: 2;", ".title.named .model { order: 3;"):
             self.assertIn(piece, page)
@@ -814,7 +819,7 @@ class ScriptTests(unittest.TestCase):
         # says what it changes on the Floor (floor_packs.js tabNote), with the live look on or off
         for gone in ("ask('lookSave')", 'Save for the Floor', 'focus_look_save', 'floor_store.write_for'):
             self.assertNotIn(gone, page + launcher)
-        self.assertIn("function lookNote() { $('lookNote').textContent = FloorPacks.tabNote(lookTab, floorNow); }", page)
+        self.assertIn("function lookNote() { $('lookNote').textContent = lookTab === 'packs' ? '' : FloorPacks.lookWords.note(lookLevel, floorNow); }", page)
 
     def test_hx_edits_toolbar_steps_aside_and_undo_is_hx_edits_own(self):
         helper = (ROOT / 'NamLibrary.cs').read_text(encoding='utf-8')

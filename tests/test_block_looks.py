@@ -114,20 +114,52 @@ class PanelTests(unittest.TestCase):
                                  'Shown here only: your Floor’s firmware can’t show a look for one block.'])
 
     def test_one_panel_in_both_pages(self):
+        # look panel v2 (Nick, 2026-12-12): one question, one grid, the same parts and words in both pages
         for page in ('focus_view.html', 'workbench.html'):
             body = (ROOT / page).read_text(encoding='utf-8')
-            self.assertNotIn('>This preset</button>', body, page)
-            self.assertNotIn('>Defaults</button>', body, page)
-            self.assertNotIn("['preset', 'This preset']", body, page)
-            for words in ('This block’s background comes from', "'This preset'", "'Its own'", "'Use for the whole preset'",
-                          "{default: true}", "'Pick one below'"):
+            for gone in ('>This preset</button>', '>Defaults</button>', 'role="tablist"', 'background comes from', "'Use for every '",
+                         "'Use for the whole preset'", 'Put this preset back on the defaults', "source('own'"):
+                self.assertNotIn(gone, body, (page, gone))
+            for words in ("[['scene', 'Background'], ['picture', 'Picture']]", "'Apply to'", 'LW.levels(lookPart)', 'LW.hint(lookLevel, lookPart, word)',
+                          "LW.clear('preset')", 'LW.clearPreset', '{ownPacks: true}', 'LW.showing'):
                 self.assertIn(words, body, (page, words))
-        focus = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
-        self.assertIn("every: 'Use for every ' + found[1].toLowerCase()", focus)
-        self.assertIn("if (ownLook(block).default) return {name: defaultScene(block), from: 'default'};", focus)
-        bench = (ROOT / 'workbench.html').read_text(encoding='utf-8')
-        self.assertIn("button('Use for every ' + kindWords", bench)
 
+    def test_the_shared_words(self):
+        got = run_js_source(self.source(), """(() => { const W = P.lookWords; return {
+            levels: [W.levels('scene'), W.levels('picture')],
+            kinds: [['amp', 'Amp'], ['eq', 'EQ'], ['dynamics', 'Dynamics'], ['impulse response', 'IR'], ['default', 'Everything else']].map(([k, l]) => W.level('kind', W.kindWord(k, l))),
+            hints: [W.hint('block', 'scene', 'amp'), W.hint('preset', 'scene', 'amp'), W.hint('kind', 'scene', 'amp'), W.hint('block', 'picture', 'amp')],
+            from: [W.from('own', 'amp'), W.from('preset', 'amp'), W.from('default', 'amp'), W.from('capture'), W.from('model')],
+            follows: [W.follows('x', 'amp'), W.follows(null, 'amp')], clear: [W.clear('block', 'x', 'amp'), W.clear('block', null, 'amp'), W.clear('preset')]}; })()""")
+        self.assertEqual(got['levels'], [['block', 'preset', 'kind'], ['block']])           # (a picture is the block's only)
+        self.assertEqual(got['kinds'], ['Every amp', 'Every EQ', 'Every dynamics block', 'Every IR', 'Every other block'])
+        self.assertEqual(got['hints'], ['Pick a background for this block, in this preset', 'Pick a background for every block in this preset',
+                                        'Pick the default background for every amp, in every preset', 'Pick a picture for this block, in this preset'])
+        self.assertEqual(got['from'], ['Set for this block only', 'From this preset', 'The default for every amp',
+                                       'The capture’s own picture', 'The model’s own picture'])
+        self.assertEqual(got['follows'], ['Follows the preset', 'Follows the amp default'])
+        self.assertEqual(got['clear'], ['Follow the preset', 'Follow the amp default', 'No preset background'])
+
+    def test_one_status_said_once(self):
+        # the chip says whether the Floor is in step; while it says the preset's look is a draft, the footer says nothing
+        # more for the levels the draft is about (a block's look only with the block table), never the same thing twice
+        draft = {'chip': {'key': 'draft', 'tone': 'ok', 'shown': True}, 'live': True, 'drafts': True, 'draft': True, 'blocks': True}
+        old = dict(draft, blocks=False)
+        cases = [['block', draft], ['preset', draft], ['kind', draft], ['block', old], ['block', dict(draft, chip={'key': 'in-step', 'tone': 'ok'}, draft=False)]]
+        notes = run_js_source(self.source(), f'{json.dumps(cases)}.map(([l, s]) => P.lookWords.note(l, s))')
+        self.assertEqual(notes, ['', '', 'On your Floor at once.',
+                                 'Shown here only: your Floor’s firmware can’t show a look for one block. Save the preset to keep it.',
+                                 'On your Floor · saved with the preset.'])
+
+    def test_the_chip_leaves_art_packs_to_the_page(self):
+        state = {'chip': {'key': 'behind', 'tone': 'wait', 'why': 'gear-behind', 'now': 'named', 'floor': '3d'}}
+        src = self.source() + """
+const own = P.FloorChip(() => {}, {ownPacks: true}), plain = P.FloorChip(() => {});"""
+        got = run_js_source(src, f"(() => {{ own.set({json.dumps(state)}); plain.set({json.dumps(state)});"
+                                 " const b = n => [...(n.tag === 'button' ? [n.textContent] : []), ...n.children.flatMap(b)];"
+                                 " return [b(own.el), b(plain.el)]; })()")
+        self.assertNotIn('Art packs', got[0])
+        self.assertIn('Art packs', got[1])
 
 if __name__ == '__main__':
     unittest.main()

@@ -212,7 +212,17 @@
   .row.cur { background: rgb(var(--tint) / .16); box-shadow: inset 3px 0 0 rgb(var(--tint)); }
   .rows p { color: var(--dim); font-size: 14px; padding: 8px 10px; margin: 0; }
 
-  /* ---- Change look: this block in this preset, the whole preset, the defaults --------------------------------- */
+  /* ---- Change look: the selected block, in this preset; where its background comes from -------------------- */
+  .look .from { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 10px; }
+  .look .from button { display: grid; grid-template-columns: 34px 1fr; gap: 8px; align-items: center; padding: 6px; border-radius: 9px;
+                       background: rgb(255 255 255 / .05); text-align: left; min-width: 0; }
+  .look .from button img { width: 34px; height: 22px; object-fit: cover; border-radius: 4px; }
+  .look .from button b { display: block; font-size: 13.5px; }
+  .look .from button small { display: block; color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .look .from button.cur { background: rgb(255 255 255 / .16); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .35); }
+  .look .from button:disabled { opacity: .55; cursor: default; }
+  .look .widen { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+  .look .widen button { padding: 6px 12px; border-radius: 8px; background: rgb(255 255 255 / .08); font-size: 13.5px; }
   /* the two view buttons of the bar, side by side: quiet until they are on, as each other */
   .views { display: flex; align-items: center; gap: 8px; }
   .views .pill { display: inline-flex; align-items: center; gap: 8px; }
@@ -231,7 +241,7 @@
   .look h2 { margin: 0; font-size: 22px; font-weight: 600; font-stretch: 87%; }
   .look > header button { font-size: 14px; color: var(--dim); }
   .look > header button:hover { color: var(--ink); }
-  .scope { display: grid; grid-template-columns: repeat(3, 1fr) 1px 1fr; gap: 2px; margin: 0 22px 6px 24px; padding: 3px; border-radius: 10px; background: rgb(255 255 255 / .07); }
+  .scope { display: grid; grid-template-columns: 1fr 1px 1fr; gap: 2px; margin: 0 22px 6px 24px; padding: 3px; border-radius: 10px; background: rgb(255 255 255 / .07); }
   .scope button { height: 32px; border-radius: 8px; font-size: 14.5px; color: var(--dim); }
   .scope button[aria-selected=true] { background: rgb(255 255 255 / .14); color: var(--ink); }
   .scope .div { margin: 6px 0; background: rgb(255 255 255 / .18); }
@@ -470,7 +480,7 @@
     <aside class="look" id="look" aria-label="Change look" inert>
       <header><h2>Look</h2><span id="lookChip"></span><button id="lookClose">Done</button></header>
       <div class="scope" role="tablist">
-        <button role="tab" data-tab="block">This block</button><button role="tab" data-tab="preset">This preset</button><button role="tab" data-tab="defaults">Defaults</button><span class="div"></span><button role="tab" data-tab="packs">Art packs</button>
+        <button role="tab" data-tab="block">This block</button><span class="div"></span><button role="tab" data-tab="packs">Art packs</button>
       </div>
       <div class="pane" id="lookPane"></div>
       <footer><p id="lookNote"></p></footer>
@@ -587,6 +597,7 @@ function defaultScene(block) {
 function sceneOf(block) {                                    // {name, from: 'own' | 'preset' | 'default'}
   const mine = presetLook(), whole = mine && usable(mine.scene), under = whole || defaultScene(block);
   const own = usable(ownLook(block).scene);
+  if (ownLook(block).default) return {name: defaultScene(block), from: 'default'};   // (its kind's, even in a preset with one)
   // (a background of its own that is the one it would have anyway says nothing: it counts as that one, as focus_view.tidy_looks keeps it)
   if (own && own !== under) return {name: own, from: 'own'};
   return whole ? {name: whole, from: 'preset'} : {name: under, from: 'default'};
@@ -866,7 +877,7 @@ function fillPicker() {
   }
 }
 
-// ---- Change look: this block (in this preset), this preset, the defaults ---------------------------------------
+// ---- Change look: the selected block, in this preset (where its background comes from; widen it to its kind or the preset) ----
 // Nothing is changed here: each choice is asked of the launcher, which keeps it and sends the looks back.
 let lookOpen = false, lookTab = 'block', lookPart = 'scene', lookFind = '', lookKind = null, shownLook = '', shownLookAt = '';
 const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
@@ -904,8 +915,13 @@ function lookBlockTab(pane, block) {
   const m = model(block), taken = capture(block), own = ownLook(block), key = blockKey(block), from = sceneOf(block);
   const change = more => ask('look', {scope: 'block', preset: presetRef(), key, ...more});
   const who = el('p', 'who', taken ? taken.name : m.name); who.append(el('span', '', 'in ' + presetTitle())); pane.append(who);
-  pane.append(el('p', 'lead', 'Only this block, only in this preset. Everything else keeps its look.'));
-  const mine = presetLook(), under = (mine && usable(mine.scene)) || defaultScene(block);
+  const kept = keptLook();
+  if (kept && !presetLook()) {                               // a look is kept at this number under another name
+    const note = el('p', 'lead', 'A look was saved at this number for "' + kept.name + '". '), take = el('button', 'linkish', 'Use it for this preset');
+    take.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), adopt: true});
+    note.append(take); pane.append(note);
+  }
+  const mine = presetLook(), whole = mine && usable(mine.scene), under = whole || defaultScene(block);
   const given = givenPicture(block), shownId = given || ownPictureId(block);
   // The two things to choose, with what each is now; the one picked shows its choices below.
   const parts = el('div', 'parts');
@@ -922,9 +938,29 @@ function lookBlockTab(pane, block) {
   part('picture', 'Picture', thumb(pictures(block)), given ? catalog.pictures[given].name : taken ? taken.name : m.name, !!given);
   pane.append(parts);
   if (lookPart === 'scene') {
-    pane.append(heading('Background', from.from === 'own' ? 'chosen for this block' : from.from === 'preset' ? 'from this preset' : 'the ' + (m.category || 'block') + ' default',
-                        from.from === 'own' ? [mine && mine.scene ? "Use the preset's" : 'Use the default', () => change({scene: null})] : null));
-    pane.append(sceneGrid(from.name, name => change({scene: name}), {marked: under, mark: mine && usable(mine.scene) ? 'Preset' : 'Default'}));
+    // Where its background comes from: the default for its kind, this preset's, or its own; the one in force marked.
+    const kind = kindOfLook(block), src = el('div', 'from'), own = usable(ownLook(block).scene);
+    const source = (id, title, name, pick, none) => {
+      const b = el('button', from.from === id ? 'cur' : ''), img = el('img'), text = el('span');
+      b.setAttribute('aria-pressed', from.from === id);
+      img.alt = ''; if (name) img.src = sceneThumb(name); else img.style.visibility = 'hidden';
+      text.append(el('b', '', title), el('small', '', name ? catalog.scenes[name].name : none));
+      b.append(img, text);
+      if (pick) b.onclick = pick; else b.disabled = true;
+      src.append(b);
+    };
+    source('default', kind.title, defaultScene(block), () => change(whole ? {default: true} : {scene: null}));
+    source('preset', 'This preset', whole, whole ? () => change({scene: null}) : null, 'No background of its own');
+    source('own', 'Its own', from.from === 'own' ? own : null, null, 'Pick one below');
+    pane.append(heading('This block’s background comes from'), src);
+    pane.append(sceneGrid(from.from === 'own' ? from.name : null, name => change({scene: name}), {marked: under, mark: whole ? 'Preset' : 'Default'}));
+    // Widen what it shows now: to every block of its kind (the defaults, kept at once), or to the whole preset.
+    const wide = el('div', 'widen'), every = el('button', '', kind.every), all = el('button', '', 'Use for the whole preset');
+    every.onclick = () => ask('look', {scope: 'default', category: kind.key, scene: from.name});
+    all.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), scene: from.name});
+    every.disabled = from.name === defaultScene(block) && from.from === 'default'; all.disabled = from.name === whole;
+    wide.append(every, all); pane.append(wide);
+    if (mine) { const clear = el('button', 'linkish', 'Put this preset back on the defaults'); clear.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), clear: true}); pane.append(clear); }
     return;
   }
   pane.append(heading('Picture', given ? 'chosen for this block' : taken ? "the capture's own picture" : "the model's own picture",
@@ -947,78 +983,18 @@ function lookBlockTab(pane, block) {
   search.oninput = fill; fill();
   pane.append(search, pics);
 }
-function lookPresetTab(pane, block) {
-  if (!presetKey()) { pane.append(el('p', 'lead', 'HX Edit has not said which preset this is yet.')); return; }
-  const mine = presetLook(), kept = keptLook();
-  pane.append(el('p', 'who', presetTitle()));
-  if (kept && !mine) {                                       // a look is kept at this number under another name
-    const note = el('p', 'lead', 'A look was saved at this number for "' + kept.name + '". '), take = el('button', '', 'Use it for this preset');
-    take.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), adopt: true});
-    note.append(take); pane.append(note);
-  }
-  pane.append(el('p', 'lead', 'This preset only. A block with a look of its own keeps it.'));
-  // One background for the whole preset: a row that opens its choices, so the blocks below stay in view.
-  const whole = mine && usable(mine.scene), cats = el('div', 'cats'), row = el('button', whole ? 'changed' : ''), mark = el('img');
-  row.setAttribute('aria-expanded', lookKind === 'preset');
-  mark.alt = ''; if (whole) mark.src = sceneThumb(whole); else mark.style.visibility = 'hidden';
-  row.append(el('span', '', 'Whole preset'), mark, el('span', '', whole ? catalog.scenes[whole].name : 'By kind of block'));
-  row.onclick = () => { lookKind = lookKind === 'preset' ? null : 'preset'; drawLook(true); };
-  cats.append(row);
-  if (lookKind === 'preset') cats.append(sceneGrid(whole, name => ask('look', {scope: 'preset', preset: presetRef(), scene: name}), {none: 'By kind of block'}));
-  pane.append(heading('Background'), cats);
-  pane.append(heading('Blocks in this preset'));
-  const rows = el('div', 'blocks');
-  for (const item of ordered().flat().filter(b => b.id !== 'split' && b.id !== 'join')) {
-    const m = model(item), taken = capture(item), from = sceneOf(item);
-    // (the dot after the name is the background's, as the tag is; a picture of its own shows as the picture itself)
-    const row = el('button', (item === block ? 'cur' : '') + (from.from !== 'default' ? ' changed' : '')), text = el('span');
-    row.title = "Change this block's look";
-    const title = el('b'); title.append(el('span', '', taken ? taken.name : m.name));
-    const under = el('small', '', kindOf(item) || 'Block');
-    text.append(title, under);
-    const bg = el('img', 'bg'); bg.alt = ''; bg.loading = 'lazy'; bg.src = sceneThumb(from.name);
-    // The tag beside the background speaks for the background alone.
-    const tag = el('span', 'tag ' + from.from, from.from === 'own' ? 'Its own' : from.from === 'preset' ? 'Preset' : 'Default');
-    tag.title = 'Its background: ' + (from.from === 'own' ? 'chosen for this block' : from.from === 'preset' ? "this preset's" : 'the default for its kind');
-    row.append(thumb(pictures(item), 'g'), text, bg, tag);
-    row.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 1.5 6 6l-4.5 4.5"/></svg>');
-    row.onclick = () => { lookTab = 'block'; lookPart = 'scene'; ask('select', {dsp: item.dsp, id: item.id}); drawLook(true); };
-    rows.append(row);
-  }
-  pane.append(rows);
-  if (mine) { const clear = el('button', 'linkish', 'Put this preset back on the defaults'); clear.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), clear: true}); pane.append(clear); }
-}
-function lookDefaultsTab(pane) {
-  pane.append(el('p', 'lead', 'What every preset starts from: one background for each kind of block. The Floor look page edits the same choices.'));
-  const cats = el('div', 'cats');
-  let moved = 0;                                             // how many kinds are not on their starting background
-  for (const [key, label] of [...look.categories, ['default', 'Everything else']]) {
-    const now = key === 'default' ? usable(look.assign.default) : usable(look.assign.category[key]) || usable(look.assign.default);
-    const starting = key === 'default' ? look.factory.default : look.factory.category[key];
-    const changed = !!usable(starting) && now !== starting;
-    if (changed) moved++;
-    const row = el('button', changed ? 'changed' : ''); row.setAttribute('aria-expanded', lookKind === key);
-    row.title = changed ? 'Changed from ' + catalog.scenes[starting].name + '. Click to choose.' : '';
-    const img = el('img'); img.alt = ''; img.loading = 'lazy'; img.src = sceneThumb(now);
-    row.append(el('span', '', label), img, el('span', '', now ? catalog.scenes[now].name : ''));
-    row.onclick = () => { lookKind = lookKind === key ? null : key; drawLook(true); };
-    cats.append(row);
-    if (lookKind === key) cats.append(sceneGrid(now, name => ask('look', {scope: 'default', category: key, scene: name}), {marked: starting}));
-  }
-  pane.append(cats);
-  pane.append(heading('Capture pictures'));
-  pane.append(el('p', 'lead', "A NAM capture's picture is chosen on its row in the NAM library. It is the same in every preset unless a preset gives that capture another."));
-  if (moved) {                                               // (a dot marks each one; its outlined background puts just that one back)
-    const back = el('button', 'linkish', 'Put every default back'); back.onclick = () => ask('look', {scope: 'default', reset: true});
-    pane.append(back);
-  }
+// The kind a block counts as among the defaults (a NAM block is an amp): its key, "Amp default", "Use for every amp"
+function kindOfLook(block) {
+  const key = isNam(block) ? 'amp' : model(block).key || '', found = look && look.categories.find(([k]) => k === key);
+  return found ? {key, title: found[1] + ' default', every: 'Use for every ' + found[1].toLowerCase()}
+    : {key: 'default', title: 'Default', every: 'Use for every other kind of block'};
 }
 function drawLook(force) {
   if (!lookOpen || !catalog || !state || !look) return;
   const block = current();
   // Only when something it shows has changed (not with every knob turn): its pictures and its scroll stay put.
   const key = JSON.stringify([lookTab, lookPart, lookKind, presetKey(), state.preset && state.preset.name, block && [block.dsp, block.id, block.model, block.slot ?? 0],
-                              lookTab === 'defaults' ? look.assign : keptLook(), lookTab === 'preset' ? shownChain : '', (state.captures || []).length]);
+                              look.assign, keptLook(), (state.captures || []).length]);
   if (!force && key === shownLook) return;
   // The same tab on the same block of the same preset keeps its scroll; anything else starts at the top.
   const pane = $('lookPane'), at = JSON.stringify([lookTab, presetKey(), block && [block.dsp, block.id]]), keep = at === shownLookAt ? pane.scrollTop : 0;
@@ -1027,8 +1003,7 @@ function drawLook(force) {
   document.querySelectorAll('.scope button').forEach(tab => tab.setAttribute('aria-selected', tab.dataset.tab === lookTab));
   pane.textContent = '';
   $('look').classList.toggle('packs', lookTab === 'packs');
-  if (lookTab === 'block') lookBlockTab(pane, block); else if (lookTab === 'preset') lookPresetTab(pane, block);
-  else if (lookTab === 'packs') pane.append(packsBox.el); else lookDefaultsTab(pane);
+  if (lookTab === 'packs') pane.append(packsBox.el); else lookBlockTab(pane, block);
   lookNote();
   pane.scrollTop = keep;
   if (typing) { const search = pane.querySelector('input[type=search]'); if (search) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); } }
@@ -1036,7 +1011,7 @@ function drawLook(force) {
 function openLook() {
   if (!look) return;
   closePicker();
-  lookOpen = true; lookTab = current() ? 'block' : 'preset'; lookPart = 'scene'; lookFind = ''; lookKind = null;   // first: the block you are looking at
+  lookOpen = true; lookTab = 'block'; lookPart = 'scene'; lookFind = ''; lookKind = null;   // the block you are looking at
   const panel = $('look'); panel.classList.add('open'); panel.inert = false;
   app.classList.add('looking'); $('lookButton').setAttribute('aria-expanded', 'true'); $('lookButton').setAttribute('aria-pressed', 'true');
   drawLook(true); place();

@@ -552,33 +552,32 @@ class FloorLookTests(unittest.TestCase):
         self.assertNotIn("'look'", page[page.index('const OLD_PAGES'):page.index('const OLD_PAGES') + 80])   # no longer the old page
         # the view follows the block picked in the chain; a NAM block is an amp to the Floor, as focus_view.tidy_looks has it
         self.assertIn("const kindKeyOf = block => isNam(block) ? 'amp' : model(block).key || '';", body)
-        # said, not pretended: a preset's own background reaches the Floor (floor_look.py's scene table, one per stored
-        # preset); a block's own look inside one preset does not yet. The words are floor_packs.js tabNote's, for each tab
-        self.assertIn("const perPreset = FloorPacks.tabNote('preset', floorNow), perBlock = FloorPacks.tabNote('block', floorNow);", body)
-        self.assertIn("foot.append(el('span', '', FloorPacks.tabNote('defaults', floorNow)), el('span', 'sp'));", body)
+        # said, not pretended: a block's own look reaches the Floor only with its block table (floor_send.blocks_on); the
+        # words are floor_packs.js tabNote's for the one panel
+        self.assertIn("const perBlock = FloorPacks.tabNote('block', floorNow);", body)
         self.assertNotIn('The Floor cannot read a preset', page)
         self.assertNotIn('until its firmware can read a look per preset', body)
 
     def test_floor_look_works_as_focus_modes_change_look_does(self):
         # Batch 2 (Nick, 2026-11-23: the grid of kinds read as confusing next to Focus Mode's Change look): the picked
-        # block on its scene, then This block | This preset | Defaults, Background | Picture, the scenes by name.
+        # block on its scene, then Background | Picture, the scenes by name. Per-block looks (2026-12-11): one panel for the
+        # selected block in place of This block | This preset | Defaults; Art packs beside it.
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         body = page[page.index('// ---- Floor look:'):page.index('// ---- a question before something is done')]
-        self.assertIn("for (const [scope, words] of [['block', 'This block'], ['preset', 'This preset'], ['defaults', 'Defaults'], ['packs', 'Art packs']]) {", body)
+        self.assertIn("for (const [scope, words] of [['block', 'This block'], ['packs', 'Art packs']]) {", body)
         self.assertIn("let look = null, lookScope = 'block', lookPart = 'scene',", body)
         # each scope asks what Focus Mode's panel asks (focus_view.look_change)
         for asked in ("const change = more => ask('look', {scope: 'block', preset: presetRef(), key: lookBlockKey(block), ...more});",
                       "change({scene: name})", "change({scene: null})", "change({picture: id === ownPictureId(block) ? null : id})",
                       "change({picture: null})",
-                      "ask('look', {scope: 'preset', preset: presetRef(), scene: name})",
+                      "change(whole ? {default: true} : {scene: null})",
+                      "ask('look', {scope: 'preset', preset: presetRef(), scene: now.name})",
                       "ask('look', {scope: 'preset', preset: presetRef(), clear: true})",
                       "ask('look', {scope: 'preset', preset: presetRef(), adopt: true})",
-                      "ask('look', {scope: 'default', category: lookKind, scene: name})",
-                      "ask('look', {scope: 'default', reset: true})"):
+                      "ask('look', {scope: 'default', category: key, scene: now.name})"):
             self.assertIn(asked, body)
         # who the look is for, in Focus Mode's own words
         self.assertIn("'. Only this block, only in this preset. Everything else keeps its look.'", body)
-        self.assertIn("'. Every block in this preset that has no look of its own.'", body)
         # no Save for the Floor (look sync stage 1): the defaults go with the look, at once or when HX Edit closes
         self.assertNotIn('lookSave', body)
         # under the chain the frame's card is the block on its scene; the old grid of kinds and its strip are gone

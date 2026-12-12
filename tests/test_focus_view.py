@@ -760,30 +760,28 @@ class ScriptTests(unittest.TestCase):
 
     def test_change_look_asks_the_launcher_which_keeps_it_and_sends_the_looks_back(self):
         page = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
-        for piece in ("ask('look', {scope: 'block', preset: presetRef(), key, ...more})", "ask('look', {scope: 'preset', preset: presetRef(), scene: name})",
-                      "ask('look', {scope: 'default', category: key, scene: name})", "message.type === 'look'",
+        for piece in ("ask('look', {scope: 'block', preset: presetRef(), key, ...more})",
+                      "ask('look', {scope: 'preset', preset: presetRef(), scene: from.name})",
+                      "ask('look', {scope: 'default', category: kind.key, scene: from.name})", "message.type === 'look'",
                       "const blockKey = block => isNam(block) && Number.isInteger(block.slot) ? 'slot:' + block.slot : block.model;",
                       "return kept && kept.name === (state.preset.name || '') ? kept : null;",
                       "showScene(sceneOf(block).name); showGear(block);"):
             self.assertIn(piece, page)
-        look = page[page.index('// ---- Change look: this block'):page.index('// ---- the top bar: preset, snapshot')]
+        look = page[page.index('// ---- Change look: the selected block'):page.index('// ---- the top bar: preset, snapshot')]
         # its button sits in the bar beside Floor preview, and is lit only while the panel is open
         views = page[page.index('<div class="views">'):page.index('<nav class="chain"')]
         self.assertLess(views.index('id="lookButton" aria-pressed="false"'), views.index('id="floorToggle"'))
         self.assertNotIn('class="tools"', page)
-        # a default that has been changed is marked as on the Floor look page: a dot on its row, its starting background outlined
-        for piece in ("const changed = !!usable(starting) && now !== starting;", "el('button', changed ? 'changed' : '')",
-                      "cell.classList.add('start');", ".scenes button.start { outline: 2px dashed #8a8a8a; outline-offset: 1px; }",
-                      ".cats > button.changed span:first-child::after"):
-            self.assertIn(piece, page)
-        # the same dot on what is not at its default elsewhere: a block of the preset, the preset's own background, a block's two choices, a tab
-        for piece in (".cats > button.changed span:first-child::after, .blocks button.changed b::after, .parts button.changed b::after {",
-                      "(from.from !== 'default' ? ' changed' : '')", "el('button', whole ? 'changed' : '')",
-                      # under the name, the kind alone
-                      "el('small', '', kindOf(item) || 'Block')",
-                      # the tag beside a block's background speaks for the background alone
-                      "el('span', 'tag ' + from.from, from.from === 'own' ? 'Its own' : from.from === 'preset' ? 'Preset' : 'Default')",
-                      "tag.title = 'Its background: '"):
+        # one panel for the selected block (per-block looks): where its background comes from, the one in force marked,
+        # its kind's default even in a preset with a background, and the two that widen it; Art packs beside it
+        for piece in ("source('default', kind.title, defaultScene(block), () => change(whole ? {default: true} : {scene: null}));",
+                      "source('preset', 'This preset', whole, whole ? () => change({scene: null}) : null, 'No background of its own');",
+                      "b.setAttribute('aria-pressed', from.from === id);", "'Use for the whole preset'",
+                      '<button role="tab" data-tab="block">This block</button><span class="div"></span><button role="tab" data-tab="packs">Art packs</button>'):
+            self.assertIn(piece, look if piece.startswith("source") or piece.startswith("b.") or piece.startswith("'Use") else page)
+        # the starting background of the grid is outlined; a block's two choices keep their dot
+        for piece in ("cell.classList.add('start');", ".scenes button.start { outline: 2px dashed #8a8a8a; outline-offset: 1px; }",
+                      ".parts button.changed b::after"):
             self.assertIn(piece, page)
         self.assertNotIn('.scope button.changed', page)                               # not on the tabs (the owner: a dot too many)
         # a picture of its own is not said in words in the preset's list (the owner: confusing); the picture itself shows it

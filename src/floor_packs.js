@@ -535,8 +535,17 @@
   function tabNote(scope, s) {
     const when = s && s.live ? 'On your Floor at once.' : 'On your Floor when HX Edit closes.';
     const drafts = !!(s && s.drafts), draft = !!(s && s.draft);
-    if (scope === 'block') return drafts ? 'Only in HX Edit for now. ' + (draft ? 'Save the preset to keep it.' : 'Saved with the preset.')
-      : 'Only in HX Edit for now. Your Floor shows the preset’s look or the default.';
+    // A block's own look reaches the Floor only with tools and firmware that have the block table (s.blocks:
+    // floor_send.blocks_on); else it is shown here only, and the words say why.
+    if (scope === 'block' && !(s && s.blocks)) {
+      const why = 'Shown here only: your Floor’s firmware can’t show a look for one block.';
+      return drafts ? why + ' ' + (draft ? 'Save the preset to keep it.' : 'Saved with the preset.') : why;
+    }
+    if (scope === 'block') {
+      if (!drafts) return when + ' It stays there even if you don’t save the preset.';
+      if (!draft) return 'On your Floor · saved with the preset.';
+      return s.live ? 'On your Floor now · save the preset to keep it.' : 'Save the preset to keep it · on your Floor when HX Edit closes.';
+    }
     if (scope === 'preset') {
       if (!drafts) return when + ' It stays there even if you don’t save the preset.';
       if (!draft) return 'Saved with the preset.';

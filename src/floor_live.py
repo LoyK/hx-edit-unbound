@@ -198,9 +198,13 @@ class LiveLook:
         backgrounds = store.get('backgrounds') or {}
         assign = backgrounds.get('assign') or {}
         stored = floor_send.stored_scenes(settings, shown=True)
-        if stored == floor_send.stored_scenes(settings):
+        blocks = floor_send.stored_blocks(settings, shown=True) if 'blocks' in assign else None
+        if stored == floor_send.stored_scenes(settings) and (blocks is None or blocks == assign['blocks']):
             return None
-        return dict(store, backgrounds=dict(backgrounds, assign=dict(assign, stored=stored)))
+        shown = dict(assign, stored=stored)
+        if blocks is not None:                              # (a block's own look not saved yet: the draft too)
+            shown['blocks'] = blocks
+        return dict(store, backgrounds=dict(backgrounds, assign=shown))
 
     @staticmethod
     def _files(entry):

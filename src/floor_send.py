@@ -93,6 +93,23 @@ TOOLS_CONTRACT = 2
 # Look sync, stage 2 (docs/LIVE_LOOK.md section 11): the live look takes two looks, the one shown and the one saved, so a
 # preset's own look can be a draft until the preset is saved. Older tools: stage 1 (a preset's look is kept at once).
 DRAFTS_CONTRACT = 6
+# Per-block looks (hx-unbound-floor CONTRACT 7: assign.blocks, the Floor's block table): a block's own look inside one
+# preset goes to the Floor with tools that write the table and a Floor whose firmware has it (its identify query's ver 2,
+# unbound_info.VERSION_BLOCKS, with art packs). Anything else: shown in HX Edit only, and the panel says so.
+BLOCKS_CONTRACT = 7
+BLOCKS_FIRMWARE = 2
+
+
+def blocks_on(settings=None, seen=None):
+    """A block's own look goes to the Floor: Floor tools with the block table (BLOCKS_CONTRACT), and the last reading of
+    the Floor (seen: load_seen's) says its firmware has it."""
+    root = tools_root(settings)
+    if not root or tools_contract(root) < BLOCKS_CONTRACT:
+        return False
+    seen = load_seen() if seen is None else seen
+    firmware = (seen or {}).get('firmware') if isinstance((seen or {}).get('firmware'), dict) else {}
+    version = firmware.get('version')
+    return firmware.get('artPacks') is True and type(version) is int and version >= BLOCKS_FIRMWARE
 
 
 def drafts_on(settings=None):
@@ -310,7 +327,7 @@ def models_folder(settings=None, out=None):
 
 def stored_scenes(settings=None, shown=False):
     """{"<setlist * 128 + preset>": scene} from Focus Mode's preset looks (a whole preset's own background); a block's
-    own background inside one preset has no place on the Floor yet. The saved looks (what the Floor's card keeps); shown:
+    own look inside one preset: stored_blocks (only for a Floor with the block table). The saved looks (what the Floor's card keeps); shown:
     with the look not saved yet (the draft, which only the live look puts on the Floor's screen)."""
     from focus_view import preset_looks, shown_looks
     settings = _settings() if settings is None else settings
@@ -319,6 +336,36 @@ def stored_scenes(settings=None, shown=False):
         setlist, preset = (int(x) for x in key.split(':'))
         if entry.get('scene'):
             out[str(setlist * 128 + preset)] = entry['scene']
+    return out
+
+
+def stored_blocks(settings=None, shown=False):
+    """{"<setlist * 128 + preset>": {block: {"scene"? | "default"?, "picture"?}}}: the blocks' own looks inside each
+    preset, as the Floor tools take them (hx-unbound-floor store_input assign.blocks). A model's picture goes by the
+    model that shows it ("model:<symbol>"; one HX Edit has no model for is left out), a capture's as it is. shown: with
+    the look not saved yet (the draft), as stored_scenes."""
+    from focus_view import preset_looks, shown_looks, picture_symbols
+    settings = _settings() if settings is None else settings
+    files = None
+    out = {}
+    for key, entry in (shown_looks if shown else preset_looks)(settings).items():
+        setlist, preset = (int(x) for x in key.split(':'))
+        row = {}
+        for block, own in (entry.get('blocks') or {}).items():
+            one = {'default': True} if own.get('default') else {'scene': own['scene']} if own.get('scene') else {}
+            picture = own.get('picture') or ''
+            if picture.startswith('capture:'):
+                one['picture'] = picture
+            elif picture.startswith('model:'):
+                if files is None:
+                    res = hx_edit_res()
+                    files = picture_symbols(res) if res else {}
+                if files.get(picture[6:]):
+                    one['picture'] = 'model:' + files[picture[6:]]
+            if one:
+                row[block] = one
+        if row:
+            out[str(setlist * 128 + preset)] = row
     return out
 
 
@@ -386,6 +433,8 @@ def store_contents(library, memory, settings=None, models=None):
     if not isinstance(assign.get('scenes'), list):              # (a choice kept without its scenes list)
         assign = floor_store.assignment(assign, [scene['id'] for scene in floor_store.scenes()])
     backgrounds['assign'] = dict(assign, stored=stored_scenes(settings))
+    if blocks_on(settings):                                     # (tools and firmware with the block table: CONTRACT 7)
+        backgrounds['assign']['blocks'] = stored_blocks(settings)
     backgrounds['mode'] = 1 if look.get('mode') == 1 and backgrounds.get('theme') else 0
     return store
 
@@ -1528,7 +1577,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
     draft = drafts and focus_view.look_draft(settings) is not None
     if draft and chip is not None and chip['key'] == 'in-step':
         chip = {'key': 'draft', 'tone': 'ok', 'shown': bool(live_on and (live or {}).get('draft') and (live or {}).get('ram') == 'live')}
-    return {'choice': choice, 'rows': rows, 'follow': follow, 'drafts': drafts, 'draft': draft,
+    return {'choice': choice, 'rows': rows, 'follow': follow, 'drafts': drafts, 'draft': draft, 'blocks': blocks_on(settings),
             # (the live look runs: a look change goes to the Floor by itself, no Apply now; docs/LIVE_LOOK.md)
             'live': live_on, 'live_state': live if live_on else None,
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),

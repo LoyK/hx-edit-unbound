@@ -229,8 +229,10 @@ def assignment(settings=None):
 # ---- looks: one background per kind of block (the defaults), and what a preset changes ----------------------------
 # settings.json "presetLooks": {"<setlist>:<preset>": {"name": the preset's name when its look was chosen,
 #   "scene": one background for the whole preset (optional),
-#   "blocks": {<model symbol> or "slot:<capture slot>": {"scene": ..., "picture": ...}}}}
+#   "blocks": {<model symbol> or "slot:<capture slot>": {"scene": ..., "picture": ..., "default": true}}}}
 # The most specific choice wins: the block's own in this preset, then the preset's, then the default for its kind.
+# "default": the block keeps the default for its kind even in a preset with a background of its own (the Floor's block
+# table says so with 0xfe: hx-unbound-floor docs/PICTURE_STORE.md "The block table").
 # A block is known by its model (a NAM block by its capture slot), not by its place in the chain: the Floor can look
 # that up, and it stays with the block when the chain is rearranged.
 LOOKS_KEY = 'presetLooks'
@@ -249,11 +251,13 @@ def _block_key(key):
 
 
 def _choice(value):
-    """A block's own look as it is kept: {"scene"?, "picture"?}, each only if well formed."""
+    """A block's own look as it is kept: {"scene"? or "default"?: true, "picture"?}, each only if well formed."""
     value = value if isinstance(value, dict) else {}
     kept = {}
     if isinstance(value.get('scene'), str) and SCENE_ID.fullmatch(value['scene']):
         kept['scene'] = value['scene']
+    elif value.get('default') is True:
+        kept['default'] = True
     if isinstance(value.get('picture'), str) and PICTURE_ID.fullmatch(value['picture']):
         kept['picture'] = value['picture']
     return kept
@@ -483,6 +487,8 @@ def tidy_looks(looks, assign, scenes, models):
             kind = 'amp' if SLOT_KEY.fullmatch(block) else str((models.get(block) or {}).get('key') or '')
             if 'scene' in own and own['scene'] == (whole or _kind_scene(assign, kind, scenes)):
                 del own['scene']
+            if own.get('default') and not whole:       # (the default for its kind is what it has anyway)
+                del own['default']
             if not own:
                 del entry['blocks'][block]
         if 'scene' not in entry and not entry['blocks']:
@@ -534,6 +540,7 @@ def look_change(settings, change, preset, scenes, pictures, models):
     preset: the loaded preset {setlist, number, name} (HX Edit's own header), which a preset's or a block's change
     must name. scenes / pictures / models: what this editor has (the catalog's), so nothing unknown is kept.
       {"scope": "block", "preset": {setlist, number}, "key": model or "slot:n", "scene": id | None}   (or "picture")
+      {"scope": "block", ..., "default": True}       the default for its kind, even in a preset with a background
       {"scope": "preset", "preset": {...}, "scene": id | None}     one background for the whole preset, or none
       {"scope": "preset", "preset": {...}, "clear": True}          back on the defaults
       {"scope": "preset", "preset": {...}, "adopt": True}          a look kept under another name here is this preset's
@@ -614,7 +621,12 @@ def look_change(settings, change, preset, scenes, pictures, models):
             if change['scene'] is not None and not scene(change['scene']):
                 return {}
             touched = True
+            own.pop('default', None)
             own.pop('scene', None) if change['scene'] is None else own.update(scene=change['scene'])
+        elif change.get('default') is True:
+            touched = True
+            own.pop('scene', None)
+            own['default'] = True
         if 'picture' in change:
             if change['picture'] is not None and change['picture'] not in pictures:
                 return {}
@@ -631,6 +643,22 @@ def look_change(settings, change, preset, scenes, pictures, models):
     else:
         looks.pop(key, None)
     return kept()
+
+
+def picture_symbols(resources):
+    """{HX Edit's picture file: the first model symbol that shows it} (HX_ModelCatalog.bin): a block's picture
+    "model:<file>" as the Floor's block table names it, "model:<symbol>" (floor_send.stored_blocks). {} without it."""
+    try:
+        tree = _clean(msgpack.unpackb((Path(resources) / 'HX_ModelCatalog.bin').read_bytes()))
+    except (OSError, TypeError, ValueError, msgpack.exceptions.ExtraData):
+        return {}
+    out = {}
+    for category in tree.get('categories') or []:
+        for folder in [category, *(category.get('subcategories') or [])]:
+            for entry in folder.get('models') or []:
+                if isinstance(entry, dict) and entry.get('id') and entry.get('image'):
+                    out.setdefault(str(entry['image']), str(entry['id']))
+    return out
 
 
 def catalog(resources, settings=None, shown=None, names=None):

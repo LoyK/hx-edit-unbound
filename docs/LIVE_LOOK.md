@@ -243,7 +243,7 @@ So the only waits HX Edit can notice are behind the background reads, about 2 s 
 | A background the Floor doesn't hold | Nothing is written: the tool's exit 3, as today. | **This background isn't on your Floor yet · nothing changed there** [Update your Floor]. |
 | Pictures the Floor doesn't hold in general (gear art, the capture set) | Update your Floor moves megabytes. That is the send, with its own window, unchanged. | Today's "Floor is behind" chip and Art packs card. |
 | A look for one block (a preset's block with its own background) | The firmware can't show a block's own look yet: nothing changes on the Floor (the diff is empty), and it is marked applied. | Today's Change look panel words. The live look adds nothing false. |
-| **"This block" looks** (Focus Mode's `presetLooks`, a block's own background inside one preset) | **Nick expected these to show on the Floor** (second run, December 10). They have no place on the Floor yet: `floor_send.stored_scenes` writes only one scene a preset (the scene table), and nothing for a block within it. Showing them needs a per-block entry in the firmware's store and in Focus View's lookup: separate firmware work, not the live look's. | Nothing changes on the Floor. The chip mustn't say otherwise. |
+| **"This block" looks** (Focus Mode's `presetLooks`, a block's own background inside one preset) | **Nick expected these to show on the Floor** (second run, December 10). They need the firmware's block table (section 12), which the firmware on the Floor today does not have. | Without it, nothing changes on the Floor, and the panel says "Shown here only". |
 | Focus View not opened since the Floor started | Saved to the eMMC. Focus View reads it when it opens. | **Saving on your Floor · it shows when Focus View opens**, then **Floor up to date · shows when Focus View opens**. |
 | The Floor still holds an older picture store (sent, not restarted) | Saved to the eMMC only, because the RAM holds another store's indexes. | **Saving on your Floor · restart it to see the new look**. |
 | While the state is being read (the first 10 to 20 s of a session) | The change waits in the worker and goes as soon as the read is done. | **Reading your Floor's look · your change goes there in a moment**. |
@@ -418,7 +418,8 @@ Nick's rule (December 10: "Yes, wait for Save"):
 |---|---|---|
 | This preset, live look on | On your Floor now. Save the preset to keep it. | Saved with the preset. |
 | This preset, live look off | Save the preset to keep it. On your Floor when HX Edit closes. | Saved with the preset. |
-| This block | Only in HX Edit for now. Save the preset to keep it. | Only in HX Edit for now. Saved with the preset. |
+| This block (no block table: section 12) | Shown here only: your Floor's firmware can't show a look for one block. Save the preset to keep it. | Shown here only: … Saved with the preset. |
+| This block, block table, live look on | On your Floor now · save the preset to keep it. | On your Floor · saved with the preset. |
 | Defaults | On your Floor at once. / On your Floor when HX Edit closes. | (the same) |
 | Chip (where it would say Floor up to date) | **On your Floor** · save the preset to keep it (the live look showed it), else **Only in HX Edit** · save the preset to keep it | Floor up to date |
 
@@ -470,6 +471,32 @@ Look sync stage 2, on by default since 2026-12-11 (the live try of `82b5c0a` pas
 
 **The firmware** (`m4/focus_emmc.s`): Focus View reads the store header into `HDR` and the scene table into `STB` once, on its first call after the Floor starts (`fe_state` / `fe_sbstate`: 0 → 1 or 2, never reset while it runs). Nothing reloads them while HX Edit runs, so a draft stays on the screen until a save, a discard or a restart.
 - A restart reads the card, so the screen then shows the saved look and the draft is gone from it. The worker notices only when it reads the Floor again: at its next save (`stale`), or when HX Edit asks it to after a reconnect (`forget`). Even then the draft isn't put back until it changes again, and HX Edit and the chip may say "On your Floor" while the screen shows the saved look. This is a known gap, the same as stage 1's after a restart.
+
+## 12. A block's own look on the Floor (per-block looks)
+
+A block's own look inside one preset (`presetLooks[...].blocks`) reaches the Floor through the firmware's **block table**
+(hx-unbound-floor `docs/PICTURE_STORE.md` "The block table", `block_look.py`): 6 sectors at `0x45fff8`, and a RAM copy at
+`0x29902400` that Focus View reads once a boot. The order on Focus View, last wins: the model's own scene, the preset's,
+the block's entry.
+
+- **When it goes.** `floor_send.blocks_on`: Floor tools of contract 7 or later, and the last reading of the Floor says its
+  firmware has the table (identify `ver` 2 with art packs). Then the store file carries `assign.blocks`
+  (`floor_send.stored_blocks`): `{"<setlist * 128 + preset>": {block: {"scene" | "default": true, "picture"}}}`. A
+  model's picture goes by the model that shows it (`model:<symbol>`, `focus_view.picture_symbols`).
+- **A draft like the preset's.** A block's look is part of the preset's draft (`draft_change`); the live look's two
+  looks carry `blocks` too (`floor_live._shown`): the RAM table shows the draft, and the card gets it at Save preset.
+  Undo, Redo and the mark are the preset's.
+- **"Amp default"** inside a preset with a background is `{"default": true}`, the table's `0xfe`: the block keeps the
+  default for its kind. Without a preset background it says nothing and is not kept (`tidy_looks`).
+- **The panel.** Focus Mode and the Workbench have one panel for the selected block in place of the This block / This
+  preset / Defaults tabs: where its background comes from (its kind's default, this preset's, its own; the one in force
+  marked), a grid that gives it its own, and **Use for every <kind>** / **Use for the whole preset**. The Art packs tab
+  stays.
+- **Without the table** (older firmware or tools): nothing of it is sent, the RAM at `0x29902400` is never written, and the
+  panel's footer says "Shown here only: your Floor's firmware can't show a look for one block."
+- **Limits.** 383 block looks across all presets: the tools refuse more (`block-table-full`) and write nothing. A look is
+  tied to the preset's place, as a preset's background is. Two blocks of the same model in one preset share a look. Look
+  A's own tiles don't follow a block's picture.
 
 ## What is built, and where
 

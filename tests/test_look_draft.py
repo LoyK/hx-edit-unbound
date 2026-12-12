@@ -234,10 +234,12 @@ class WordsTests(unittest.TestCase):
         notes = run_js_source(self.source(), f'{json.dumps(cases)}.map(([t, s]) => P.tabNote(t, s))')
         self.assertEqual(notes, ['On your Floor now. Save the preset to keep it.', 'Saved with the preset.',
                                  'Save the preset to keep it. On your Floor when HX Edit closes.', 'Saved with the preset.',
-                                 'Only in HX Edit for now. Save the preset to keep it.', 'Only in HX Edit for now. Saved with the preset.',
+                                 # (a block's own look, no block table: test_block_looks has the Floor's)
+                                 'Shown here only: your Floor’s firmware can’t show a look for one block. Save the preset to keep it.',
+                                 'Shown here only: your Floor’s firmware can’t show a look for one block. Saved with the preset.',
                                  # (older Floor tools: stage 1's words)
                                  'On your Floor at once. It stays there even if you don’t save the preset.',
-                                 'Only in HX Edit for now. Your Floor shows the preset’s look or the default.',
+                                 'Shown here only: your Floor’s firmware can’t show a look for one block.',
                                  'On your Floor at once.', 'On your Floor when HX Edit closes.'])
 
     def test_the_draft_chip(self):

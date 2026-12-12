@@ -1223,17 +1223,17 @@ class WiringTests(unittest.TestCase):
         focus_page = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
         # The Workbench, Classic+ and Rig on stage: one drawLook; Art packs after a divider, the line in the other tabs
         self.assertIn(script, workbench_page)
-        self.assertIn("['defaults', 'Defaults'], ['packs', 'Art packs']]", workbench_page)
+        self.assertIn("['block', 'This block'], ['packs', 'Art packs']]", workbench_page)
         self.assertIn("if (scope === 'packs') { seg.append(el('span', 'div')); b.append(packsDot); }", workbench_page)
         self.assertIn("if (lookScope === 'packs') { const box = el('div', 'flpacks'); box.append(packsBox.el); return [top, box]; }", workbench_page)
-        self.assertIn('  top.append(floorChip.el);\n  return [top, say, what, grid, foot];', workbench_page.replace('\r\n', '\n'))
+        self.assertIn('  top.append(floorChip.el);\n  return [top, say, what, from, grid, foot];', workbench_page.replace('\r\n', '\n'))
         self.assertIn("else if (message.type === 'floor') { floorState(message.floor); return; }", workbench_page)
         self.assertEqual(workbench_page.count('function drawLook('), 1)
         # Focus Mode's Change look: the fourth tab, the line in the header, no footer in Art packs
         self.assertIn(script, focus_page)
         self.assertIn('<span class="div"></span><button role="tab" data-tab="packs">Art packs</button>', focus_page)
         self.assertIn('<header><h2>Look</h2><span id="lookChip"></span><button id="lookClose">Done</button></header>', focus_page)
-        self.assertIn("else if (lookTab === 'packs') pane.append(packsBox.el);", focus_page)
+        self.assertIn("if (lookTab === 'packs') pane.append(packsBox.el); else lookBlockTab(pane, block);", focus_page)
         self.assertIn('.look.packs > footer { display: none; }', focus_page)
         self.assertIn("else if (message.type === 'floor') { floorState(message.floor); return; }", focus_page)
         self.assertIn('grid-template-rows: auto auto minmax(0, 1fr) auto;', focus_page)              # (no squeeze workaround)
@@ -1386,7 +1386,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
     def test_each_tab_says_what_it_changes_on_the_floor(self):
         notes = run_js_source(self.source(), "[['block', null], ['preset', {live: true}], ['preset', {live: false}], "
                               "['defaults', {live: true}], ['defaults', null], ['packs', null]].map(([t, s]) => P.tabNote(t, s))")
-        self.assertEqual(notes, ['Only in HX Edit for now. Your Floor shows the preset’s look or the default.',
+        self.assertEqual(notes, ['Shown here only: your Floor’s firmware can’t show a look for one block.',
                                  'On your Floor at once. It stays there even if you don’t save the preset.',
                                  'On your Floor when HX Edit closes. It stays there even if you don’t save the preset.',
                                  'On your Floor at once.', 'On your Floor when HX Edit closes.', ''])

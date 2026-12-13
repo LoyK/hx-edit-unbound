@@ -2465,7 +2465,8 @@ function settleStep() {
   }
   if (!holdsAll(b, lastStep.after) || state.undoAt !== lastStep.at) lastStep = null;
 }
-function askUndo(action) {
+function askUndo(action, key) {
+  // (key: the pane's key that asked it, for the trace: undoKey)
   undoBusy = {action, from: state ? state.undoAt : null, look: !!(state && state.lookRedo), until: Date.now() + 3000};
   // (a knob keeps showing its own value for 600 ms after its last write, pane_controls held, so it does not jump back
   // while HX Edit catches up; an Undo within that time showed the changed value until it ran out: HX Edit's own
@@ -2480,7 +2481,7 @@ function askUndo(action) {
     }
   }
   if (action === 'redo') redoAskedAt = Date.now();
-  ask(action);
+  ask(action, key ? {key} : undefined);
   if (catalog && state) render();
 }
 function settleUndo() {
@@ -5538,10 +5539,12 @@ addEventListener('pointerdown', e => {
   if (!$('presetList').hidden && !e.target.closest('#presetList, #presetButton')) closePresets();
   if (!$('menu').hidden && !e.target.closest('#menu, #menuButton')) closeMenu();
 });
-// Ctrl+Y, or Ctrl+Shift+Z: Redo (Windows' and HX Edit's own)
-function redoKey(e) {
+// Ctrl+Z: Undo; Ctrl+Y or Ctrl+Shift+Z: Redo (Windows' and HX Edit's own). {action, key} or null
+function undoKey(e) {
   const key = String(e.key).toLowerCase();
-  return !!((e.ctrlKey || e.metaKey) && !e.altKey && ((key === 'y' && !e.shiftKey) || (key === 'z' && e.shiftKey)));
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+  if (key === 'z') return e.shiftKey ? {action: 'redo', key: 'ctrl+shift+z'} : {action: 'undo', key: 'ctrl+z'};
+  return key === 'y' && !e.shiftKey ? {action: 'redo', key: 'ctrl+y'} : null;
 }
 addEventListener('keydown', e => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && visible && !e.target.closest('input')) {
@@ -5555,9 +5558,11 @@ addEventListener('keydown', e => {
   // Ctrl+S in the pane: the Workbench's own Save (HX Edit's Save, then a pending preset name; the pane's browser keys are
   // off, so nothing else takes it). HX Edit's own Ctrl+S and File > Save Preset do not rename a pending name.
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === 's' && visible && !naming && !leaving) { e.preventDefault(); savePreset(); return; }
-  // Ctrl+Y and Ctrl+Shift+Z in the pane: its Redo whenever the button is lit, a draft parked by Undo too (the same keys in
-  // HX Edit's own window: focus_view.js redoKey). A text box keeps its own.
-  if (redoKey(e) && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat && !$('redo').disabled) askUndo('redo'); return; }
+  // Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z in the pane: its Undo / Redo whenever that button is lit, a draft parked by Undo too
+  // (the pane's browser keys are off, so nothing else takes them; the redo keys in HX Edit's own window: focus_view.js
+  // redoKey, its Ctrl+Z HX Edit's own). One press, one step. A text box keeps its own.
+  const step = undoKey(e);
+  if (step && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat && !$(step.action).disabled) askUndo(step.action, step.key); return; }
   if (e.key !== 'Escape' || !visible) return;
   if (!$('presetList').hidden) closePresets(); else if (!$('menu').hidden) closeMenu(); else if (picking && !view.full) closePicker();
   else if (view.full || view.half) setView('escape');

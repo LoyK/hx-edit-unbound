@@ -746,11 +746,11 @@ class UndoAtOnceTests(unittest.TestCase):
         page = text('workbench.html')
         self.assertIn("$('undo').onclick = () => askUndo('undo');", page)
         self.assertIn("$('redo').onclick = () => askUndo('redo');", page)
-        ask = between(page, 'function askUndo(action) {', '\n}')
+        ask = between(page, 'function askUndo(action, key) {', '\n}')
         # the page's own last Replace, still HX Edit's last step: shown undone at once, Redo lit
         self.assertIn("if (action === 'undo' && lastStep && lastStep.at !== undefined && state && state.undoAt === lastStep.at) {", ask)
         self.assertIn('Object.assign(b, lastStep.before); state.redo = true; state.values = {};', ask)
-        self.assertLess(ask.index('Object.assign(b, lastStep.before)'), ask.index('ask(action);'))
+        self.assertLess(ask.index('Object.assign(b, lastStep.before)'), ask.index('ask(action, key ? {key} : undefined);'))
         settle = between(page, 'function settleUndo() {', '\n}')
         self.assertIn('if (state.undoAt !== undoShow.from || Date.now() > undoShow.until) { undoShow = null; return; }', settle)
         # what the Replace and the input/output chooser note as the last step

@@ -1246,14 +1246,18 @@ scene.addEventListener('pointermove', e => {
   leanTo((e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1);
 });
 scene.addEventListener('pointerleave', () => leanTo(0, 0));
-// Ctrl+Y, or Ctrl+Shift+Z: Redo (Windows' and HX Edit's own), as the Redo button (the same keys in HX Edit's own window:
-// focus_view.js redoKey). A text box keeps its own.
-function redoKey(e) {
+// Ctrl+Z: Undo; Ctrl+Y or Ctrl+Shift+Z: Redo (Windows' and HX Edit's own), as the Undo and Redo buttons (the pane's
+// browser keys are off, so nothing else takes them; the redo keys in HX Edit's own window: focus_view.js redoKey, its
+// Ctrl+Z HX Edit's own). One press, one step. A text box keeps its own. {action, key} or null
+function undoKey(e) {
   const key = String(e.key).toLowerCase();
-  return !!((e.ctrlKey || e.metaKey) && !e.altKey && ((key === 'y' && !e.shiftKey) || (key === 'z' && e.shiftKey)));
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+  if (key === 'z') return e.shiftKey ? {action: 'redo', key: 'ctrl+shift+z'} : {action: 'undo', key: 'ctrl+z'};
+  return key === 'y' && !e.shiftKey ? {action: 'redo', key: 'ctrl+y'} : null;
 }
 addEventListener('keydown', e => {
-  if (redoKey(e) && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat) ask('redo'); return; }
+  const step = undoKey(e);
+  if (step && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat) ask(step.action, {key: step.key}); return; }
   if (e.key !== 'Escape' || !visible) return;
   if (!$('snapList').hidden) closeSnapshots();
   else if (!$('presetList').hidden) closePresets();

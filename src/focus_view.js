@@ -1674,6 +1674,11 @@ function installFocusView(options, parts) {
         queued = false; ask();
       } else if (on && ['undo', 'redo'].includes(value.action) && writes.length < 32) {
         askUndo(value.action);
+        // (a pane's key, not its button: which one, at most 20 a launch; HX Edit's own window: 'redo-key')
+        if (['ctrl+z', 'ctrl+y', 'ctrl+shift+z'].includes(value.key) && paneKeyReports > 0) {
+          paneKeyReports--;
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'pane-key', action: value.action, key: value.key});
+        }
       } else if (on && value.action === 'splitType' && [0, 1].includes(value.dsp) && typeof value.symbol === 'string' &&
                  /^HD2_AppDSPFlowSplit(Y|AB|XOver|Dyn)$/.test(value.symbol) && writes.length < 32) {
         writes.push({action: 'splitType', dsp: value.dsp, symbol: value.symbol});
@@ -1710,7 +1715,7 @@ function installFocusView(options, parts) {
   // followed by the hooks: followUndo). UI thread, in HX Edit's message loop: the Redo itself runs on the next reading.
   const redoKeyHooks = [];
   const noMessage = Memory.alloc(64);        // (an empty MSG: all zero, hwnd NULL, WM_NULL)
-  let redoKeyReports = 20;
+  let redoKeyReports = 20, paneKeyReports = 20, redoKeySeen = '';
   try {
     const user = Process.getModuleByName('user32.dll');
     const keyState = new NativeFunction(user.getExportByName('GetKeyState'), 'int16', ['int'], 'stdcall');
@@ -1721,9 +1726,15 @@ function installFocusView(options, parts) {
       if (key !== 0x59 && key !== 0x5a) return false;
       const held = code => (keyState(code) & 0x8000) !== 0;
       const keys = {ctrl: held(0x11), shift: held(0x10), alt: held(0x12)};
+      const seen = {event: 0x100, key, lParam: message.add(12).readU32()};
+      // (a plain y or z, Ctrl+Z, a repeat: no reading of HX Edit's redo)
+      if (!focusRedoKey(seen, keys, null)) return false;
+      // (one press, seen at both hooks when HX Edit's accelerator leaves it: decided and traced once; MSG.time)
+      const stamp = message.add(16).readU32() + ':' + key + ':' + seen.lParam;
+      if (stamp === redoKeySeen) return false;
+      redoKeySeen = stamp;
       const can = {redo: null, lookRedo: !!lookMark && lookMark.parked === true && lookMark.cleared === true};
       try { can.redo = editor.isNull() ? null : targetBinding.canRedo(editor); } catch (_) { can.redo = null; }
-      const seen = {event: 0x100, key, lParam: message.add(12).readU32()};
       const done = focusRedoKey(seen, keys, can);
       if (!done) return false;
       const taken = done === 'redo' && writes.length < 32;

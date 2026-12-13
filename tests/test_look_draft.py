@@ -812,6 +812,12 @@ class RedoKeyTests(unittest.TestCase):
         self.assertIn('const can = {redo: null, lookRedo: !!lookMark && lookMark.parked === true && lookMark.cleared === true};', hook)
         self.assertIn('can.redo = editor.isNull() ? null : targetBinding.canRedo(editor);', hook)
         self.assertIn('const done = focusRedoKey(seen, keys, can);', hook)
+        # (no reading of HX Edit's redo for a key that is not one; a press seen at both hooks decided and traced once)
+        self.assertIn('if (!focusRedoKey(seen, keys, null)) return false;', hook)
+        self.assertLess(hook.index('if (!focusRedoKey(seen, keys, null)) return false;'), hook.index('targetBinding.canRedo(editor)'))
+        self.assertIn("const stamp = message.add(16).readU32() + ':' + key + ':' + seen.lParam;", hook)
+        self.assertIn('if (stamp === redoKeySeen) return false;', hook)
+        self.assertLess(hook.index('if (stamp === redoKeySeen) return false;'), hook.index('targetBinding.canRedo(editor)'))
         # (taken from HX Edit without writing its memory: an empty message in its place, and "translated" answered, so
         # HX Edit's loop neither runs its accelerator nor dispatches the key)
         self.assertIn("if (taken) askUndo('redo');", hook)
@@ -829,15 +835,38 @@ class RedoKeyTests(unittest.TestCase):
         self.assertIn('focusRedoKey,', view[view.index('module.exports'):])
 
     def test_the_pages_keys(self):
-        events = [{'key': 'y', 'ctrlKey': True}, {'key': 'Z', 'ctrlKey': True, 'shiftKey': True},
-                  {'key': 'z', 'ctrlKey': True}, {'key': 'Y', 'ctrlKey': True, 'shiftKey': True},
-                  {'key': 'y', 'ctrlKey': True, 'altKey': True}, {'key': 'y'}, {'key': 'y', 'metaKey': True}]
-        for name, line in (('workbench.html', "if (redoKey(e) && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat && !$('redo').disabled) askUndo('redo'); return; }"),
-                           ('focus_view.html', "if (redoKey(e) && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat) ask('redo'); return; }")):
+        # (live 2026-12-13 00:39, copy n = 11: with the focus in a pane after a click on a tile, Ctrl+Z went nowhere, the
+        # pane's browser keys being off; Ctrl+Y redid through the pane's own handler)
+        events = [{'key': 'z', 'ctrlKey': True}, {'key': 'y', 'ctrlKey': True}, {'key': 'Z', 'ctrlKey': True, 'shiftKey': True},
+                  {'key': 'Y', 'ctrlKey': True, 'shiftKey': True}, {'key': 'z', 'ctrlKey': True, 'altKey': True},
+                  {'key': 'y'}, {'key': 'z'}, {'key': 'z', 'metaKey': True}, {'key': 'a', 'ctrlKey': True}]
+        want = [{'action': 'undo', 'key': 'ctrl+z'}, {'action': 'redo', 'key': 'ctrl+y'}, {'action': 'redo', 'key': 'ctrl+shift+z'},
+                None, None, None, None, {'action': 'undo', 'key': 'ctrl+z'}, None]
+        for name, line in (('workbench.html', "if (step && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat && !$(step.action).disabled) askUndo(step.action, step.key); return; }"),
+                           ('focus_view.html', "if (step && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat) ask(step.action, {key: step.key}); return; }")):
             page = (ROOT / name).read_text(encoding='utf-8').replace('\r\n', '\n')
-            fn = page[page.index('function redoKey(e) {'):page.index("addEventListener('keydown', e => {", page.index('function redoKey(e) {'))]
-            self.assertEqual(run_js_source(fn, f'{json.dumps(events)}.map(redoKey)'), [True, True, False, False, False, False, True], name)
-            self.assertIn(line, page, name)
+            fn = page[page.index('function undoKey(e) {'):page.index("addEventListener('keydown', e => {", page.index('function undoKey(e) {'))]
+            self.assertEqual(run_js_source(fn, f'{json.dumps(events)}.map(undoKey)'), want, name)
+            self.assertIn('  const step = undoKey(e);\n  ' + line, page, name)
+            self.assertNotIn('redoKey(e)', page, name)
+        bench = (ROOT / 'workbench.html').read_text(encoding='utf-8').replace('\r\n', '\n')
+        self.assertIn('function askUndo(action, key) {', bench)
+        self.assertIn('ask(action, key ? {key} : undefined);', bench)
+        self.assertIn("$('undo').onclick = () => askUndo('undo');", bench)          # (the buttons: no key)
+
+    def test_a_pane_key_is_traced(self):
+        # the launcher passes the key on (only the three), the script traces it after the same askUndo as the button
+        launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8').replace('\r\n', '\n')
+        self.assertIn("if isinstance(value, dict) and value.get('key') in ('ctrl+z', 'ctrl+y', 'ctrl+shift+z'):\n"
+                      "                            payload['key'] = value['key']\n"
+                      "                        script.post({'type': 'focusCommand', 'payload': payload})", launcher)
+        view = self.view()
+        branch = view[view.index("      } else if (on && ['undo', 'redo'].includes(value.action) && writes.length < 32) {"):
+                      view.index("      } else if (on && value.action === 'splitType'")]
+        self.assertIn('askUndo(value.action);', branch)
+        self.assertIn("if (['ctrl+z', 'ctrl+y', 'ctrl+shift+z'].includes(value.key) && paneKeyReports > 0) {", branch)
+        self.assertIn("send({type: 'toneTrace', reason: 'focus-view', stage: 'pane-key', action: value.action, key: value.key});", branch)
+        self.assertIn('let redoKeyReports = 20, paneKeyReports = 20, redoKeySeen = \'\';', view)
 
 if __name__ == '__main__':
     unittest.main()

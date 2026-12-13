@@ -810,8 +810,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         script.post({'type': 'focusCommand', 'payload': command})
                 elif name in ('undo', 'redo'):
                     # HX Edit's own Undo / Redo (its Edit menu's entries, focus_view.js), as the pane's buttons ask them.
+                    # (key: the pane's key that asked it, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z, for the script's trace)
                     if shown and not detached.is_set():
-                        script.post({'type': 'focusCommand', 'payload': {'action': name}})
+                        payload = {'action': name}
+                        if isinstance(value, dict) and value.get('key') in ('ctrl+z', 'ctrl+y', 'ctrl+shift+z'):
+                            payload['key'] = value['key']
+                        script.post({'type': 'focusCommand', 'payload': payload})
                 elif name == 'load':
                     # The preset is loaded as a footswitch or the Level tool loads it (a MIDI Program Change over
                     # USB); HX Edit follows on its own. Nothing is saved; what was not saved in the preset left

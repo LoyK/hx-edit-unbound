@@ -756,5 +756,88 @@ class WorkbenchLookMarkTests(unittest.TestCase):
         self.assertIn('savedAt: () => levelSavedAt,', tone)
         self.assertIn("if (event === 'EditBuffer_PresetSavedToDevice') levelSavedAt = Date.now();", tone)
 
+
+class RedoKeyTests(unittest.TestCase):
+    """Ctrl+Y and Ctrl+Shift+Z do what the Redo button does whenever it is lit, a draft parked by Undo too (live
+    2026-12-13: Jack Keys 3:2, Ctrl+Z parked the draft through HX Edit's own Undo, then Ctrl+Y did nothing, Ctrl+Shift+Z
+    left no line at all, and only the Redo button brought the draft back)."""
+
+    def view(self):
+        return (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+
+    def piece(self):
+        source = self.view()
+        return source[source.index('function focusLookUnmark('):source.index('// FOCUS_LOOK_LATE_MS')]
+
+    def test_which_keys_are_redo(self):
+        ctrl, shift = {'ctrl': True, 'shift': False, 'alt': False}, {'ctrl': True, 'shift': True, 'alt': False}
+        lit, look, unlit = {'redo': True, 'lookRedo': False}, {'redo': False, 'lookRedo': True}, {'redo': False, 'lookRedo': False}
+        y, z = {'event': 0x100, 'key': 0x59, 'lParam': 0x150001}, {'event': 0x100, 'key': 0x5a, 'lParam': 0x2c0001}
+        cases = [[y, ctrl, lit], [z, shift, lit],                   # both keys, HX Edit has a redo
+                 [y, ctrl, look], [z, shift, look],                 # a draft parked by the clear (HX Edit has none)
+                 [y, ctrl, unlit], [z, shift, unlit],               # nothing to redo: left to HX Edit
+                 [y, ctrl, {'redo': None, 'lookRedo': False}],      # unread: left to HX Edit
+                 [z, ctrl, lit],                                    # Ctrl+Z: HX Edit's own Undo
+                 [y, shift, lit],                                   # Ctrl+Shift+Y: not a redo key
+                 [y, {'ctrl': False, 'shift': False, 'alt': False}, lit],
+                 [z, {'ctrl': True, 'shift': True, 'alt': True}, lit],
+                 [dict(y, lParam=0x40150001), ctrl, lit],           # a held key's repeat: one press, one Redo
+                 [dict(y, event=0x101), ctrl, lit],                 # its release
+                 [dict(y, key=0x41), ctrl, lit], [None, ctrl, lit], [y, None, lit]]
+        self.assertEqual(run_js_source(self.piece(), f'{json.dumps(cases)}.map(c => focusRedoKey(...c))'),
+                         ['redo', 'redo', 'redo', 'redo', 'unlit', 'unlit', 'unlit', None, None, None, None, None, None, None, None, None])
+
+    def test_the_parked_draft_comes_back_by_the_key(self):
+        # The live case: the mark [0, 1] (alone: the draft is the preset's only change); Ctrl+Z through HX Edit's own
+        # Undo (the hook) parks it at 0 with HX Edit able to redo; Ctrl+Y is then the page's Redo: not the silent
+        # path (the mark was not cleared), HX Edit's own Redo, 0 -> 1, and the draft restored.
+        mark = {'key': '3:2', 'at': 1, 'from': 0, 'alone': True, 'parked': False}
+        code = f"""(() => {{
+          const mark = {json.dumps(mark)}, out = [];
+          out.push(focusLookFollow(mark, 'undo', 1, 0));            // Ctrl+Z, via the hook
+          mark.parked = true;
+          const can = {{redo: true, lookRedo: !!mark && mark.parked === true && mark.cleared === true}};
+          out.push(focusRedoKey({{event: 0x100, key: 0x59, lParam: 0x150001}}, {{ctrl: true, shift: false, alt: false}}, can));
+          out.push(focusLookSilent(mark, 'redo', 0, {{undo: false, redo: true}}));
+          out.push(focusLookFollow(mark, 'redo', 0, 1));            // the page's Redo: HX Edit's own, followed as 'page'
+          return out;
+        }})()"""
+        self.assertEqual(run_js_source(self.piece(), code), ['park', 'redo', None, 'restore'])
+
+    def test_the_key_hook_is_the_pages_redo(self):
+        view = self.view()
+        hook = view[view.index('  const redoKeyHooks = [];'):view.index('  listen(); commands();\n  return {')]
+        self.assertIn("for (const [name, at] of [['TranslateAcceleratorW', 2], ['DispatchMessageW', 0]]) {", hook)
+        self.assertIn('if (!on || message.isNull()) return false;', hook)          # Classic: HX Edit's own keys
+        self.assertIn('const can = {redo: null, lookRedo: !!lookMark && lookMark.parked === true && lookMark.cleared === true};', hook)
+        self.assertIn('can.redo = editor.isNull() ? null : targetBinding.canRedo(editor);', hook)
+        self.assertIn('const done = focusRedoKey(seen, keys, can);', hook)
+        # (taken from HX Edit without writing its memory: an empty message in its place, and "translated" answered, so
+        # HX Edit's loop neither runs its accelerator nor dispatches the key)
+        self.assertIn("if (taken) askUndo('redo');", hook)
+        self.assertIn('const noMessage = Memory.alloc(64);', hook)
+        self.assertIn('if (this.taken) args[at] = noMessage;', hook)
+        self.assertIn('onLeave(result) { if (this.taken && accelerator) result.replace(ptr(1)); },', hook)
+        self.assertNotIn('write', hook.replace('writes.', ''))
+        self.assertNotRegex(hook, r'targetBinding\.(undo|redo)\(')             # (the Redo runs as the page's, on a reading)
+        self.assertIn('for (const one of redoKeyHooks) one.detach();', view)
+        # one way in for the page's buttons and the keys
+        ask = view[view.index('  function askUndo(action) {'):view.index('  const redoKeyHooks = [];')]
+        self.assertIn('writes.push({action});', ask)
+        self.assertIn('undoAsked = {action, at: Date.now(), from: lastUndoAt, call: null};', ask)
+        self.assertIn("} else if (on && ['undo', 'redo'].includes(value.action) && writes.length < 32) {\n        askUndo(value.action);", view)
+        self.assertIn('focusRedoKey,', view[view.index('module.exports'):])
+
+    def test_the_pages_keys(self):
+        events = [{'key': 'y', 'ctrlKey': True}, {'key': 'Z', 'ctrlKey': True, 'shiftKey': True},
+                  {'key': 'z', 'ctrlKey': True}, {'key': 'Y', 'ctrlKey': True, 'shiftKey': True},
+                  {'key': 'y', 'ctrlKey': True, 'altKey': True}, {'key': 'y'}, {'key': 'y', 'metaKey': True}]
+        for name, line in (('workbench.html', "if (redoKey(e) && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat && !$('redo').disabled) askUndo('redo'); return; }"),
+                           ('focus_view.html', "if (redoKey(e) && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat) ask('redo'); return; }")):
+            page = (ROOT / name).read_text(encoding='utf-8').replace('\r\n', '\n')
+            fn = page[page.index('function redoKey(e) {'):page.index("addEventListener('keydown', e => {", page.index('function redoKey(e) {'))]
+            self.assertEqual(run_js_source(fn, f'{json.dumps(events)}.map(redoKey)'), [True, True, False, False, False, False, True], name)
+            self.assertIn(line, page, name)
+
 if __name__ == '__main__':
     unittest.main()

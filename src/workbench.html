@@ -5538,6 +5538,11 @@ addEventListener('pointerdown', e => {
   if (!$('presetList').hidden && !e.target.closest('#presetList, #presetButton')) closePresets();
   if (!$('menu').hidden && !e.target.closest('#menu, #menuButton')) closeMenu();
 });
+// Ctrl+Y, or Ctrl+Shift+Z: Redo (Windows' and HX Edit's own)
+function redoKey(e) {
+  const key = String(e.key).toLowerCase();
+  return !!((e.ctrlKey || e.metaKey) && !e.altKey && ((key === 'y' && !e.shiftKey) || (key === 'z' && e.shiftKey)));
+}
 addEventListener('keydown', e => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && visible && !e.target.closest('input')) {
     const block = current();
@@ -5550,6 +5555,9 @@ addEventListener('keydown', e => {
   // Ctrl+S in the pane: the Workbench's own Save (HX Edit's Save, then a pending preset name; the pane's browser keys are
   // off, so nothing else takes it). HX Edit's own Ctrl+S and File > Save Preset do not rename a pending name.
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === 's' && visible && !naming && !leaving) { e.preventDefault(); savePreset(); return; }
+  // Ctrl+Y and Ctrl+Shift+Z in the pane: its Redo whenever the button is lit, a draft parked by Undo too (the same keys in
+  // HX Edit's own window: focus_view.js redoKey). A text box keeps its own.
+  if (redoKey(e) && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat && !$('redo').disabled) askUndo('redo'); return; }
   if (e.key !== 'Escape' || !visible) return;
   if (!$('presetList').hidden) closePresets(); else if (!$('menu').hidden) closeMenu(); else if (picking && !view.full) closePicker();
   else if (view.full || view.half) setView('escape');

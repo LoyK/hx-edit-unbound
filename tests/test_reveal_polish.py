@@ -738,7 +738,7 @@ class StageCaptureArtTests(unittest.TestCase):
 class UndoAtOnceTests(unittest.TestCase):
     def test_s5_where_an_undos_time_goes_is_traced(self):
         script = text('focus_view.js')
-        self.assertIn("undoAsked = {action: value.action, at: Date.now(), from: lastUndoAt, call: null};", script)
+        self.assertIn("undoAsked = {action, at: Date.now(), from: lastUndoAt, call: null};", script)   # (askUndo: the buttons and the redo keys)
         self.assertIn('if (undoAsked) undoAsked.call = Date.now() - began;', script)
         self.assertIn("stage: 'undo-shown', action: undoAsked.action, ms: Date.now() - undoAsked.at, call: undoAsked.call,", script)
 

@@ -837,7 +837,10 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("editorEntry(editor, 0xe0, 0x514bb0, 'redo')", binding)
         self.assertIn("editorEntry(editor, 0xe4, 0x504630, 'can-undo-redo')", binding)
         self.assertIn('if (shift) keybd_event(0x10, 0, 0, UIntPtr.Zero);', pane)
-        self.assertNotIn('Ctrl+Y', pane + (ROOT / 'focus_view.html').read_text(encoding='utf-8'))
+        # (the Redo button names HX Edit's own key; Ctrl+Y redoes too since 2026-12-13, the page's redoKey and focus_view.js
+        # focusRedoKey, but is not its label)
+        self.assertNotIn('Ctrl+Y', pane)
+        self.assertIn('title="Redo (Ctrl+Shift+Z)"', (ROOT / 'focus_view.html').read_text(encoding='utf-8'))
         page = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
         for piece in ("ask('undo')", "ask('redo')", "ask('snapshot', index)"):
             self.assertIn(piece, page)

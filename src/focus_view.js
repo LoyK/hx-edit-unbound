@@ -435,6 +435,19 @@ function focusLookSilent(mark, what, at, can) {
   if (what === 'redo' && mark.parked === true && mark.cleared === true && at === mark.clearedAt && can.redo === false) return 'remark';
   return null;
 }
+// Ctrl+Y and Ctrl+Shift+Z in HX Edit's own window while a pane is on: the page's Redo, whenever its button is lit
+// (live 2026-12-13: Ctrl+Y did nothing, HX Edit's accelerator table, resource 110, has no Ctrl+Y; its Ctrl+Shift+Z,
+// command 0x808a, was taken by TranslateAccelerator and never reached HX Edit's Redo, so a draft that Ctrl+Z parked
+// came back only with the Redo button). seen: the key message, {event, key, lParam}; keys: {ctrl, shift, alt} held;
+// can: {redo: HX Edit's canRedo, lookRedo: a draft parked by the clear}. 'redo': ours (the message is taken from HX
+// Edit); 'unlit': a redo key with nothing to redo (left to HX Edit); null: another message. A held key's repeats
+// (lParam bit 30) are left alone, so one press is one Redo.
+function focusRedoKey(seen, keys, can) {
+  if (!seen || seen.event !== 0x100 || !keys || !keys.ctrl || keys.alt) return null;
+  if (!((seen.key === 0x59 && !keys.shift) || (seen.key === 0x5a && keys.shift))) return null;
+  if (((seen.lParam >>> 30) & 1) === 1) return null;
+  return can && (can.redo === true || can.lookRedo === true) ? 'redo' : 'unlit';
+}
 function focusLookForget(mark, key, redo, at) {
   if (!mark) return null;
   if (typeof key === 'string' && key !== mark.key) return mark.parked === true ? 'drop' : 'forget';
@@ -1660,9 +1673,7 @@ function installFocusView(options, parts) {
         writes.push({action: value.action, key: value.key});
         queued = false; ask();
       } else if (on && ['undo', 'redo'].includes(value.action) && writes.length < 32) {
-        writes.push({action: value.action});
-        undoAsked = {action: value.action, at: Date.now(), from: lastUndoAt, call: null};
-        queued = false; ask();
+        askUndo(value.action);
       } else if (on && value.action === 'splitType' && [0, 1].includes(value.dsp) && typeof value.symbol === 'string' &&
                  /^HD2_AppDSPFlowSplit(Y|AB|XOver|Dyn)$/.test(value.symbol) && writes.length < 32) {
         writes.push({action: 'splitType', dsp: value.dsp, symbol: value.symbol});
@@ -1684,10 +1695,63 @@ function installFocusView(options, parts) {
       commands();
     });
   }
+  // The page's Undo / Redo (its buttons, its keys), and HX Edit's own redo keys while a pane is on (redoKeys).
+  function askUndo(action) {
+    writes.push({action});
+    undoAsked = {action, at: Date.now(), from: lastUndoAt, call: null};
+    queued = false; ask();
+  }
+  // Ctrl+Y and Ctrl+Shift+Z in HX Edit's own window (focusRedoKey): seen where HX Edit's loop translates its
+  // accelerators (TranslateAcceleratorW, which took Ctrl+Shift+Z) and, for a loop that does not, where it dispatches
+  // (Ctrl+Y was seen there). A key taken here is not written over (the script writes no memory of HX Edit's): the call
+  // is given an empty message instead (nothing to translate or dispatch), and TranslateAcceleratorW answers 1, so HX
+  // Edit's loop takes the key as translated and neither dispatches it nor runs its own accelerator.
+  // Only while a pane is on: in Classic HX Edit's own Ctrl+Shift+Z, as before. Ctrl+Z stays HX Edit's own (its Undo,
+  // followed by the hooks: followUndo). UI thread, in HX Edit's message loop: the Redo itself runs on the next reading.
+  const redoKeyHooks = [];
+  const noMessage = Memory.alloc(64);        // (an empty MSG: all zero, hwnd NULL, WM_NULL)
+  let redoKeyReports = 20;
+  try {
+    const user = Process.getModuleByName('user32.dll');
+    const keyState = new NativeFunction(user.getExportByName('GetKeyState'), 'int16', ['int'], 'stdcall');
+    const redoKey = (message, via) => {
+      if (!on || message.isNull()) return false;
+      if (message.add(4).readU32() !== 0x100) return false;
+      const key = message.add(8).readU32();
+      if (key !== 0x59 && key !== 0x5a) return false;
+      const held = code => (keyState(code) & 0x8000) !== 0;
+      const keys = {ctrl: held(0x11), shift: held(0x10), alt: held(0x12)};
+      const can = {redo: null, lookRedo: !!lookMark && lookMark.parked === true && lookMark.cleared === true};
+      try { can.redo = editor.isNull() ? null : targetBinding.canRedo(editor); } catch (_) { can.redo = null; }
+      const seen = {event: 0x100, key, lParam: message.add(12).readU32()};
+      const done = focusRedoKey(seen, keys, can);
+      if (!done) return false;
+      const taken = done === 'redo' && writes.length < 32;
+      if (taken) askUndo('redo');
+      if (redoKeyReports > 0) {
+        redoKeyReports--;
+        send({type: 'toneTrace', reason: 'focus-view', stage: 'redo-key', key: key === 0x59 ? 'ctrl+y' : 'ctrl+shift+z', via, can, taken});
+      }
+      return taken;
+    };
+    for (const [name, at] of [['TranslateAcceleratorW', 2], ['DispatchMessageW', 0]]) {
+      const accelerator = name === 'TranslateAcceleratorW';
+      redoKeyHooks.push(Interceptor.attach(user.getExportByName(name), {
+        onEnter(args) {
+          this.taken = false;
+          try { this.taken = redoKey(args[at], accelerator ? 'accelerator' : 'dispatch'); } catch (_) { this.taken = false; }
+          if (this.taken) args[at] = noMessage;
+        },
+        onLeave(result) { if (this.taken && accelerator) result.replace(ptr(1)); },
+      }));
+    }
+  } catch (error) {
+    send({type: 'toneTrace', reason: 'focus-view', stage: 'redo-key-unavailable', error: String(error.message)});
+  }
   listen(); commands();
-  return { set, dispose() { set(false); if (stripWatch) clearInterval(stripWatch); hook.detach(); } };
+  return { set, dispose() { set(false); if (stripWatch) clearInterval(stripWatch); hook.detach(); for (const one of redoKeyHooks) one.detach(); } };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView };
+  module.exports = { focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView };
 }

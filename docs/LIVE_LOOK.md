@@ -480,7 +480,7 @@ A block's own look inside one preset (`presetLooks[...].blocks`) reaches the Flo
 the block's entry.
 
 - **When it goes.** `floor_send.blocks_on`: Floor tools of contract 7 or later, and the last reading of the Floor says its
-  firmware has the table (identify `ver` 2 with art packs). Then the store file carries `assign.blocks`
+  firmware has the table (identify `"blk"` in `feat`, with art packs; never read from `ver`). Then the store file carries `assign.blocks`
   (`floor_send.stored_blocks`): `{"<setlist * 128 + preset>": {block: {"scene" | "default": true, "picture"}}}`. A
   model's picture goes by the model that shows it (`model:<symbol>`, `focus_view.picture_symbols`).
 - **A draft like the preset's.** A block's look is part of the preset's draft (`draft_change`); the live look's two

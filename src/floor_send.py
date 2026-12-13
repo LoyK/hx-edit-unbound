@@ -94,10 +94,10 @@ TOOLS_CONTRACT = 2
 # preset's own look can be a draft until the preset is saved. Older tools: stage 1 (a preset's look is kept at once).
 DRAFTS_CONTRACT = 6
 # Per-block looks (hx-unbound-floor CONTRACT 7: assign.blocks, the Floor's block table): a block's own look inside one
-# preset goes to the Floor with tools that write the table and a Floor whose firmware has it (its identify query's ver 2,
-# unbound_info.VERSION_BLOCKS, with art packs). Anything else: shown in HX Edit only, and the panel says so.
+# preset goes to the Floor with tools that write the table and a Floor whose firmware has it (its identify query has
+# "blk" in feat, with art packs: firmware.blocks). Anything else: shown in HX Edit only, and the panel says so. The
+# firmware's ver says nothing of it: an optional feature names itself in feat, never by a version number.
 BLOCKS_CONTRACT = 7
-BLOCKS_FIRMWARE = 2
 
 
 def blocks_on(settings=None, seen=None):
@@ -108,8 +108,7 @@ def blocks_on(settings=None, seen=None):
         return False
     seen = load_seen() if seen is None else seen
     firmware = (seen or {}).get('firmware') if isinstance((seen or {}).get('firmware'), dict) else {}
-    version = firmware.get('version')
-    return firmware.get('artPacks') is True and type(version) is int and version >= BLOCKS_FIRMWARE
+    return firmware.get('artPacks') is True and firmware.get('blocks') is True
 
 
 def drafts_on(settings=None):
@@ -1030,16 +1029,18 @@ def seen_from_status(event, when=None):
     """THE one place that knows the Floor tool's answer (floor_look.py status --json, or a send's "done"; the shapes are in
     hx-unbound-floor #47 and its docs/PICTURE_STORE.md): a reading {at, ok: True, via, store (True | False | None: not
     read), pictures, backgrounds, matches_record, partial, manifest (only an "ok" one), manifest_state, firmware: {artPacks,
-    names, version}}, or {at, ok: False, why: "not-connected" | "unsupported" | "busy" | "error", message, firmware}.
+    names, version, blocks}}, or {at, ok: False, why: "not-connected" | "unsupported" | "busy" | "error", message, firmware}.
     "unsupported": a Floor answered whose firmware cannot say what pictures it has (firmware.artPacks false).
-    firmware.artPacks None: Floor tools from before #47 say nothing of the firmware ("Can't tell")."""
+    firmware.artPacks None: Floor tools from before #47 say nothing of the firmware ("Can't tell"). firmware.blocks: the
+    block table ("blk" in the tools' firmware.feat), None when the tools give no feat."""
     when = time.time() if when is None else when
     event = event if isinstance(event, dict) else {}
     given = event.get('firmware')
     firmware = {'artPacks': given.get('artPacks') if isinstance(given.get('artPacks'), bool) else None,
                 'names': given.get('names') if given.get('names') in ('helix', 'real') else None,
-                'version': given.get('version') if isinstance(given.get('version'), int) else None} \
-        if isinstance(given, dict) else {'artPacks': None, 'names': None, 'version': None} if event.get('event') == 'status'         else None                               # (a send's "done" or a failed reading says nothing: save_seen keeps the last)
+                'version': given.get('version') if isinstance(given.get('version'), int) else None,
+                'blocks': ('blk' in given['feat']) if isinstance(given.get('feat'), list) else None} \
+        if isinstance(given, dict) else {'artPacks': None, 'names': None, 'version': None, 'blocks': None} if event.get('event') == 'status'         else None                               # (a send's "done" or a failed reading says nothing: save_seen keeps the last)
     if event.get('event') in ('status', 'done'):
         if firmware and firmware['artPacks'] is False:
             return {'at': when, 'ok': False, 'why': 'unsupported', 'message': event.get('message') or '', 'firmware': firmware}
@@ -1069,7 +1070,7 @@ def seen_from_status(event, when=None):
     if why == 'no-developer-file':              # (status never needs it; only a back-fill does)
         why = 'error'
     if why == 'unsupported' and firmware is None:
-        firmware = {'artPacks': False, 'names': None, 'version': None}
+        firmware = {'artPacks': False, 'names': None, 'version': None, 'blocks': None}
     return {'at': when, 'ok': False, 'why': why, 'message': words, 'firmware': firmware}
 
 

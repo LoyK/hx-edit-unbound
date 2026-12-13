@@ -657,7 +657,7 @@ class SeenTests(unittest.TestCase):
                          {'ok': True, 'via': 'identify', 'store': True, 'pictures': 3, 'backgrounds': 2, 'matches_record': True,
                           'manifest_state': 'ok'})
         self.assertEqual(seen['manifest']['packs']['gear']['overlay']['variant'], 'named')
-        self.assertEqual(seen['firmware'], {'artPacks': True, 'names': 'helix', 'version': 1})
+        self.assertEqual(seen['firmware'], {'artPacks': True, 'names': 'helix', 'version': 1, 'blocks': False})
         self.assertEqual(floor_send.seen_from_status(self.line('identify-ok-real-names'), 1)['firmware']['names'], 'real')
         # no manifest: the eMMC's facts, nothing of the packs (this PC's record decides when the pictures are its own)
         emmc = floor_send.seen_from_status(self.line('emmc-no-manifest'), 1)
@@ -691,7 +691,7 @@ class SeenTests(unittest.TestCase):
         old = floor_send.seen_from_status({'event': 'status', 'store': True, 'pictures': 429, 'backgrounds': 25,
                                            'matches_record': False, 'partial': False}, 1)
         self.assertEqual((old['ok'], old['store'], old['manifest'], old['via']), (True, True, None, None))
-        self.assertEqual(old['firmware'], {'artPacks': None, 'names': None, 'version': None})
+        self.assertEqual(old['firmware'], {'artPacks': None, 'names': None, 'version': None, 'blocks': None})
         self.assertTrue(floor_send.seen_from_status({'event': 'done'}, 1)['matches_record'])                   # (a send's end)
 
     def test_a_reading_that_says_nothing_of_the_firmware_keeps_the_last(self):

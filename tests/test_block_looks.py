@@ -74,15 +74,26 @@ class SentTests(unittest.TestCase):
         self.assertEqual(saved['5']['slot:21'], {'scene': 'aurora', 'picture': 'capture:tweed_bassman'})
 
     def test_blocks_go_only_with_tools_and_firmware_that_have_the_table(self):
-        good = {'firmware': {'artPacks': True, 'version': 2}}
-        for contract, seen, want in ((7, good, True), (6, good, False), (7, {'firmware': {'artPacks': True, 'version': 1}}, False),
-                                     (7, {'firmware': {'artPacks': False, 'version': 2}}, False), (7, {}, False),
+        good = {'firmware': {'artPacks': True, 'version': 1, 'blocks': True}}
+        for contract, seen, want in ((7, good, True), (6, good, False), (7, {'firmware': {'artPacks': True, 'version': 1, 'blocks': False}}, False),
+                                     (7, {'firmware': {'artPacks': False, 'version': 1, 'blocks': True}}, False), (7, {}, False),
+                                     (7, {'firmware': {'artPacks': True, 'version': 2}}, False),     # ver 2 alone: no block table
                                      (7, {'firmware': None}, False)):
             with mock.patch.object(floor_send, 'tools_root', return_value='root'), \
                     mock.patch.object(floor_send, 'tools_contract', return_value=contract):
                 self.assertEqual(floor_send.blocks_on({}, seen), want, (contract, seen))
         with mock.patch.object(floor_send, 'tools_root', return_value=None):
             self.assertFalse(floor_send.blocks_on({}, good))
+
+    def test_the_block_table_is_blk_in_the_firmware_feat(self):
+        def blocks(feat, ver=1):
+            firmware = {'artPacks': True, 'names': 'helix', 'version': ver, 'answers': True, 'identify': True}
+            if feat is not None:
+                firmware['feat'] = feat
+            return floor_send.seen_from_status({'event': 'status', 'ok': True, 'firmware': firmware}, 1)['firmware']['blocks']
+        self.assertIs(blocks(['mirror', 'meter', 'focus', 'art', 'blk']), True)
+        self.assertIs(blocks(['mirror', 'meter', 'focus', 'art'], ver=2), False)      # a ver 2 of another branch: no table
+        self.assertIsNone(blocks(None))                                                 # tools that give no feat: can't tell
 
     def test_the_live_look_shows_a_block_draft(self):
         settings = dict(self.LOOKS, **{DRAFT_KEY: {'key': '0:5', 'look': {'name': 'Clean', 'scene': 'dusk', 'blocks': {'HD2_AmpA': {'scene': 'studio'}}}}})

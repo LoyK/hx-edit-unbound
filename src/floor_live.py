@@ -30,8 +30,11 @@ PAINT_CONTRACT = 5                  # ... with live --paint and --hold
 # (look sync, stage 2: an ask with "saved" too, floor_send.DRAFTS_CONTRACT. The look shown goes to RAM, the saved one to
 # the card. Its name is the saved look's hash, and "<saved>-<shown>" while a draft is shown: the saved part is what is
 # marked applied)
-PAINTS = ('layer', 'all')           # settings.json "livePaint": a paint asked after each change (off unless set:
-                                    # docs/LIVE_LOOK.md section 9)
+PAINTS = ('layer', 'all')           # settings.json "livePaint": a paint asked after each change (docs/LIVE_LOOK.md
+                                    # section 9); anything else ("off") asks none
+# Unset: "all", the stock firmware's own full repaint (INVALIDATE_ALL, none of our code on the Floor), as every live check
+# of 2026-12-10 to 12-14 ran it, so the Floor's screen changes by itself as a knob turn does.
+PAINT_DEFAULT = 'all'
 QUIT_WAIT = 15.0                    # s release() waits for the worker to save what waits and end
 BACKOFF = (10.0, 60.0)              # s before starting a worker again after one ended with a failure (the first, the second)
 GIVE_UP = 3                         # ... and after this many in a row, none again this session (today's Apply now)
@@ -39,9 +42,9 @@ KEEP = 8                            # the looks answered that a later "saved" ma
 
 
 def paint_args(settings):
-    """The worker's --paint, from settings.json "livePaint" ("layer" or "all"), when the Floor tools take it; [] (no
-    paint: a change shows at the Floor's next repaint) otherwise."""
-    how = (settings or {}).get('livePaint')
+    """The worker's --paint, from settings.json "livePaint" ("layer" or "all"; unset: PAINT_DEFAULT), when the Floor
+    tools take it; [] (no paint: a change shows at the Floor's next repaint) for "off" or anything else, or older tools."""
+    how = (settings or {}).get('livePaint', PAINT_DEFAULT)
     root = floor_send.tools_root(settings)
     if how in PAINTS and root and floor_send.tools_contract(root) >= PAINT_CONTRACT:
         return ['--paint', how]

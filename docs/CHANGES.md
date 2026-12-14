@@ -2,7 +2,7 @@
 
 ## December 14: v0.9.0
 
-- **Live look (preview, off unless you turn it on)**: on HX Unbound Floor firmware built with **Live look (preview)**, a look you change in Focus Mode or the Workbench goes to your Floor while HX Edit stays open. There's no Apply now and no window. Art packs says **On your Floor · saving**, then **Floor up to date**. The Floor's screen shows the new look the next time it redraws: select another block and back, turn a knob, or change preset. Send to Floor, Apply now and Check the Floor again run with HX Edit open too. To turn it on, see [Setup: Live look](FLOOR-SETUP.md#live-look-preview).
+- **Live look (preview, off unless you turn it on)**: on HX Unbound Floor firmware built with **Live look (preview)**, a look you change in Focus Mode or the Workbench goes to your Floor while HX Edit stays open. There's no Apply now and no window. Art packs says **On your Floor · saving**, then **Floor up to date**. The Floor's screen redraws by itself after each change, as it does for a knob turn. Send to Floor, Apply now and Check the Floor again run with HX Edit open too. To turn it on, see [Setup: Live look](FLOOR-SETUP.md#live-look-preview).
 - **HX Edit shows gear the way your Floor has it**:
   - HX Edit's model names follow the Floor's firmware: real-gear names when it has them.
   - Its gear pictures follow the pictures on the Floor, when the editor's last reading of the Floor can be trusted.

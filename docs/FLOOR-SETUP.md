@@ -81,7 +81,7 @@ Then `.\start.ps1`. To turn it off again, close HX Edit Unbound and run the same
 
 What changes with it on:
 - Each launch puts the link bridge file into that launch's own copy of HX Edit, so the Floor tools can share HX Edit's USB link. Your installed HX Edit is never changed.
-- About 10 to 20 seconds after HX Edit connects, a look change goes to the Floor at once. Art packs says **On your Floor · saving**, then **Floor up to date**. The Floor's screen shows the new look the next time it redraws: select another block and back, turn a knob, or change preset.
+- About 10 to 20 seconds after HX Edit connects, a look change goes to the Floor at once. Art packs says **On your Floor · saving**, then **Floor up to date**. The Floor's screen redraws by itself after each change. (To leave the redraw to the Floor, run the command above with `nam_catalog.save_setting('livePaint', 'off')`: a change then shows when you select another block, turn a knob or change preset.)
 - A preset's own look waits for Save preset, as without the live look. A block's own look reaches the Floor too.
 - Send to Floor, Apply now and Check the Floor again run with HX Edit open. A full send takes about twice as long that way, and its window offers **Close HX Edit for a faster send**.
 

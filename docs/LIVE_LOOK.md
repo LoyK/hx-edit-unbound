@@ -284,7 +284,7 @@ Read from the firmware source on December 9, after Nick saw no change at all in 
   - a capture slot, unless the NAM block is the one selected;
   - the chain icons' copy, which is drawn only with Focus View off.
 - **What Nick must do to see a change:** select another block and come back, or turn a knob of the selected block, or change preset or snapshot, or press Home twice (turning Focus View on paints straight into both framebuffers). The block selected must be one whose picture or background the change touches.
-- **The paint request from the PC: built, off by default** (`--paint layer|all`, settings.json `"livePaint"`).
+- **The paint request from the PC: built, `all` by default since v0.9.0** (`--paint layer|all`, settings.json `"livePaint"`; `"off"` asks none). Every live check from 2026-12-10 to 12-14 ran with `"all"`: `painted` on each change, the Floor's screen changing by itself.
   - **What the call does.** Read from the stock 3.80 code with capstone, December 9. `0x2808a060(a, b)`:
     - takes the request lock `0x281752f4` (wrapper `0x28156758`, the RTOS mutex at `0x100891e9`);
     - ORs `a` into the home layer's request byte `0x28175304`, and `b` into the other layer's `0x281752f0`;
@@ -550,7 +550,7 @@ the block's entry.
 - A look noted `missing` (a capture picture or a background the Floor lacks) counts as settled, like the applied one. It isn't sent again at every click that leaves it as it is (nine times on December 9, 0 requests each).
 - A `live` with `not_saving` keeps the phase at error and marks nothing applied, so the chip stays on Apply now while changes still go to the screen.
 - The trace's `liveLook` error lines carry the worker's `code` and `message`.
-- `paint_args`: settings.json `"livePaint": "layer"` or `"all"` passes `--paint` to the worker, with tools of contract 5. It is off when unset. `start()` deletes the files of the asks a worker before it left unanswered.
+- `paint_args`: settings.json `"livePaint": "layer"` or `"all"` passes `--paint` to the worker, with tools of contract 5. Unset means `"all"` (`PAINT_DEFAULT`, since v0.9.0); `"off"` or any other value asks none. `start()` deletes the files of the asks a worker before it left unanswered.
 - Tests: `tests/test_floor_live.py`, 25 tests.
 
 **Only designed, not built:**
@@ -565,5 +565,5 @@ Each of these needs Nick's yes in that session: `firmware-tests\LIVE-LOOK-CHECKL
 - That the pipe really goes when the Floor restarts (the proxy's `WinUsb_Free`).
 - That a `write_many` save holds HX Edit no longer than a window, with `LIVE_GAP` clear between its two.
 - That the chain runs on the Floor as it does under unicorn. The first run, on December 9, stopped at the gate (READ gave 512); this version's first live save is the next one. What WRITE returns, and READ for more than one sector, are still unknown: any value of 0 or more passes the gate.
-- That one paint request from the command task repaints the screen and nothing else (checklist step 1b), first `all`, then `layer`. Then a change with `"livePaint"` on shows on the screen with no touch at the Floor.
+- `layer` from the command task (checklist step 1b). `all` passed on 2026-12-10 (step 1b, 125 ms) and on every change of the runs since, so it is the default.
 - That a following change on a kept stream takes under 100 ms.

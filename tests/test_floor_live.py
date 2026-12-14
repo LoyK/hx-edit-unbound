@@ -150,7 +150,8 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(live.start())
         worker = self.workers[0]
         self.assertEqual(worker.kw['env']['HX_LINK'], 'pipe')
-        self.assertEqual(worker.command[-1], 'live')
+        # (then the paint, "all" unless set otherwise, when the tools found here take it: HX_UNBOUND_FLOOR decides)
+        self.assertEqual(worker.command, ['python', 'floor_look.py', 'live'] + floor_live.paint_args({'linkBridge': True}))
         self.assertEqual(live.view()['phase'], 'reading')
         self.answer(live, event='state', ram='live', icons_ram='live', link='bridge')
         self.assertEqual(live.view()['phase'], 'ready')
@@ -482,15 +483,19 @@ class LiveTests(unittest.TestCase):
         self.assertFalse(path.exists())
         self.assertEqual(live.sent, [])
 
-    def test_the_paint_is_off_unless_the_setting_asks_and_the_tools_take_it(self):
+    def test_the_paint_is_all_unless_the_setting_says_otherwise_and_needs_tools_that_take_it(self):
         with mock.patch.object(floor_send, 'tools_root', return_value=self.folder), \
                 mock.patch.object(floor_send, 'tools_contract', return_value=5):
-            self.assertEqual(floor_live.paint_args({}), [])
+            self.assertEqual(floor_live.paint_args({}), ['--paint', 'all'])          # (the default, as live-checked)
+            self.assertEqual(floor_live.paint_args(None), ['--paint', 'all'])
             self.assertEqual(floor_live.paint_args({'livePaint': 'layer'}), ['--paint', 'layer'])
             self.assertEqual(floor_live.paint_args({'livePaint': 'all'}), ['--paint', 'all'])
+            self.assertEqual(floor_live.paint_args({'livePaint': 'off'}), [])
+            self.assertEqual(floor_live.paint_args({'livePaint': False}), [])
             self.assertEqual(floor_live.paint_args({'livePaint': 'yes'}), [])
         with mock.patch.object(floor_send, 'tools_root', return_value=self.folder), \
                 mock.patch.object(floor_send, 'tools_contract', return_value=4):
+            self.assertEqual(floor_live.paint_args({}), [], 'tools without --paint')
             self.assertEqual(floor_live.paint_args({'livePaint': 'all'}), [], 'tools without --paint')
         with mock.patch.object(floor_live, 'paint_args', return_value=['--paint', 'all']):
             live = floor_live.LiveLook(self.library, FakeMemory, settings={'linkBridge': True, 'livePaint': 'all'},

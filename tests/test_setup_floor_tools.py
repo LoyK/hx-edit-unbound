@@ -38,7 +38,7 @@ class PinTextTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertEqual(SETUP.count('$FloorToolsCommit = '), 1)
         self.assertIn("$LinkBridgeTag = 'link-bridge-2026-12-07'", SETUP)
-        self.assertNotIn('--depth 1', SETUP)              # (a shallow clone can't be put on a commit behind main's tip)
+        self.assertIsNone(re.search(r'git clone[^\n]*--depth', SETUP))   # (no new shallow clones: ShallowCheckoutTests)
 
     def test_setup_reads_the_hash_the_launcher_checks(self):
         import sys
@@ -50,19 +50,8 @@ class PinTextTests(unittest.TestCase):
         self.assertIn('''-Pattern "^PINNED = '([0-9a-f]{64})'"''', SETUP)
 
 
-@unittest.skipUnless(POWERSHELL and GIT, 'Windows PowerShell and Git are needed')
-class FloorToolsStepTests(unittest.TestCase):
-    def setUp(self):
-        self.folder = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
-        self.origin = self.folder / 'origin'
-        self.git('init', '--quiet', '--initial-branch=main', str(self.origin), cwd=self.folder)
-        self.commits = [self.commit(self.origin, name) for name in ('a', 'pin', 'newer')]
-        self.git('checkout', '--quiet', '-b', 'other', self.commits[0], cwd=self.origin)  # (origin's main is free to move)
-        self.url = self.origin.as_uri()
-        self.editor = self.folder / 'editor'
-        self.editor.mkdir()
-        self.tools = self.folder / 'hx-unbound-floor'
+class GitSteps:
+    """A test origin, its clones, and step 5b run against them."""
 
     def git(self, *args, cwd):
         done = subprocess.run([GIT, '-c', 'user.name=t', '-c', 'user.email=t@t', *args], cwd=cwd, capture_output=True,
@@ -87,6 +76,21 @@ class FloorToolsStepTests(unittest.TestCase):
 
     def head(self):
         return self.git('rev-parse', 'HEAD', cwd=self.tools)
+
+
+@unittest.skipUnless(POWERSHELL and GIT, 'Windows PowerShell and Git are needed')
+class FloorToolsStepTests(GitSteps, unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.origin = self.folder / 'origin'
+        self.git('init', '--quiet', '--initial-branch=main', str(self.origin), cwd=self.folder)
+        self.commits = [self.commit(self.origin, name) for name in ('a', 'pin', 'newer')]
+        self.git('checkout', '--quiet', '-b', 'other', self.commits[0], cwd=self.origin)  # (origin's main is free to move)
+        self.url = self.origin.as_uri()
+        self.editor = self.folder / 'editor'
+        self.editor.mkdir()
+        self.tools = self.folder / 'hx-unbound-floor'
 
     def test_a_new_clone_is_put_on_the_pin(self):
         said = self.run_step(self.commits[1])
@@ -131,6 +135,81 @@ class FloorToolsStepTests(unittest.TestCase):
         said = self.run_step(self.commits[1])
         self.assertIn('is not a Git checkout', said)
         self.assertEqual([p.name for p in self.tools.iterdir()], ['keep'])
+
+
+@unittest.skipUnless(POWERSHELL and GIT, 'Windows PowerShell and Git are needed')
+class ShallowCheckoutTests(GitSteps, unittest.TestCase):
+    """Every install from before v0.9.0 has a shallow clone: setup.ps1 made it with `git clone --depth 1` (main only).
+    The origin grows after the clone, as hx-unbound-floor's main does."""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.origin = self.folder / 'origin'
+        self.git('init', '--quiet', '--initial-branch=main', str(self.origin), cwd=self.folder)
+        self.base, self.old = self.commit(self.origin, 'base'), self.commit(self.origin, 'old')
+        self.url = self.origin.as_uri()
+        self.editor = self.folder / 'editor'
+        self.editor.mkdir()
+        self.tools = self.folder / 'hx-unbound-floor'
+
+    def shallow_clone(self):
+        self.git('clone', '--quiet', '--depth', '1', '--branch', 'main', self.url, str(self.tools), cwd=self.folder)
+        self.assertEqual(self.git('rev-parse', '--is-shallow-repository', cwd=self.tools), 'true')
+
+    def offline(self):
+        self.origin.rename(self.folder / 'gone')
+
+    def test_an_older_shallow_checkout_is_brought_up_to_the_pin_on_main(self):
+        self.shallow_clone()
+        pin = self.commit(self.origin, 'pin')
+        self.commit(self.origin, 'newer')
+        said = self.run_step(pin)
+        self.assertIn('Getting the history of the Floor tools', said)
+        self.assertIn('OK  The Floor tools are up to date', said)
+        self.assertNotIn('!!', said)
+        self.assertEqual(self.head(), pin)
+        self.assertEqual(self.git('symbolic-ref', '--short', 'HEAD', cwd=self.tools), 'main')
+        print('\n[shallow, older]\n' + said.strip())
+
+    def test_a_newer_shallow_checkout_is_left_as_it_is_without_a_warning(self):
+        pin = self.commit(self.origin, 'pin')
+        newer = self.commit(self.origin, 'newer')
+        self.shallow_clone()                                    # (installed after main moved past the pin)
+        said = self.run_step(pin)
+        self.assertIn('newer than this editor', said)
+        self.assertNotIn('!!', said)
+        self.assertEqual(self.head(), newer)
+        print('\n[shallow, newer]\n' + said.strip())
+
+    def test_a_shallow_checkout_offline_is_left_alone_and_says_why(self):
+        self.shallow_clone()
+        pin = self.commit(self.origin, 'pin')
+        self.offline()
+        said = self.run_step(pin)
+        self.assertIn('!!  Could not get commit', said)
+        self.assertIn('no internet?', said)
+        self.assertNotIn('of its own', said)
+        self.assertEqual(self.head(), self.old)
+        print('\n[shallow, offline]\n' + said.strip())
+
+    def test_a_newer_shallow_checkout_offline_is_not_called_ones_own(self):
+        pin = self.commit(self.origin, 'pin')
+        newer = self.commit(self.origin, 'newer')
+        self.shallow_clone()
+        self.offline()
+        said = self.run_step(pin)
+        self.assertIn('no internet?', said)
+        self.assertNotIn('of its own', said)
+        self.assertEqual(self.head(), newer)
+
+
+class ContractTextTests(unittest.TestCase):
+    def test_setup_names_the_contract_this_editor_uses_up_to(self):
+        import sys
+        sys.path.insert(0, str(REPO / 'src'))
+        import floor_send
+        self.assertIn('$FloorToolsContract = %d ' % floor_send.BLOCKS_CONTRACT, SETUP)
 
 
 @unittest.skipUnless(POWERSHELL, 'Windows PowerShell is needed')

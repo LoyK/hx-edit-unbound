@@ -144,11 +144,28 @@ if (Test-Path -LiteralPath (Join-Path $Converter '.git')) {
 # still works as far as it can.)
 $FloorTools = Join-Path (Split-Path -Parent $Here) 'hx-unbound-floor'
 $FloorToolsShort = $FloorToolsCommit.Substring(0, 7)
+$FloorToolsContract = 7          # the highest store_input.py CONTRACT this editor uses (src/floor_send.py BLOCKS_CONTRACT)
 function Test-FloorToolsPin {
   & git -C $FloorTools merge-base --is-ancestor $FloorToolsCommit HEAD 2>$null
   return $LASTEXITCODE -eq 0
 }
+function Test-FloorToolsHavePin {
+  & git -C $FloorTools cat-file -e "$FloorToolsCommit^{commit}" 2>$null
+  return $LASTEXITCODE -eq 0
+}
+function Get-FloorToolsContract {
+  $file = Join-Path $FloorTools 'helix-floor\floor\store_input.py'
+  $found = Select-String -LiteralPath $file -Pattern '^CONTRACT = (\d+)' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($found) { return [int]$found.Matches[0].Groups[1].Value }
+  return 0
+}
 if (Test-Path -LiteralPath (Join-Path $FloorTools '.git')) {
+  # (setup before v0.9.0 cloned with --depth 1. A shallow checkout lacks the history between its tip and the pin, so it
+  # can't tell older from newer until that history is fetched)
+  if (-not (Test-FloorToolsPin) -and (& git -C $FloorTools rev-parse --is-shallow-repository 2>$null) -eq 'true') {
+    Say "  ..  Getting the history of the Floor tools in $FloorTools, to compare them with commit $FloorToolsShort"
+    & git -C $FloorTools fetch --quiet --unshallow origin 2>$null
+  }
   if (Test-FloorToolsPin) {
     $at = (& git -C $FloorTools rev-parse HEAD 2>$null)
     if ($at -eq $FloorToolsCommit) { Skip "The Floor tools are already there ($FloorTools, commit $FloorToolsShort)" }
@@ -159,15 +176,21 @@ if (Test-Path -LiteralPath (Join-Path $FloorTools '.git')) {
   } else {
     Say "  ..  Bringing the Floor tools in $FloorTools up to commit $FloorToolsShort"
     & git -C $FloorTools fetch --quiet origin 2>$null
-    $branch = (& git -C $FloorTools symbolic-ref --quiet --short HEAD 2>$null)
-    if ($branch) { & git -C $FloorTools merge --quiet --ff-only $FloorToolsCommit 2>$null }
-    else { & git -C $FloorTools -c advice.detachedHead=false checkout --quiet $FloorToolsCommit 2>$null }
-    if ($LASTEXITCODE -eq 0 -and (Test-FloorToolsPin)) {
-      Done "The Floor tools are up to date ($FloorTools, commit $FloorToolsShort)"
+    if (-not (Test-FloorToolsHavePin)) {
+      Say ("  !!  Could not get commit $FloorToolsShort of the Floor tools from GitHub (no internet?), so $FloorTools " +
+           "was left as it is. Its tools are contract $(Get-FloorToolsContract); this editor uses up to " +
+           "$FloorToolsContract and leaves out what they can't do. Run setup again when online.")
     } else {
-      Say ("  !!  Could not bring $FloorTools to commit $FloorToolsShort (changes of your own there, another branch, " +
-           'or no internet). Send to Floor and the live look do only what the tools there can; run setup again once ' +
-           'that is sorted out.')
+      $branch = (& git -C $FloorTools symbolic-ref --quiet --short HEAD 2>$null)
+      if ($branch) { & git -C $FloorTools merge --quiet --ff-only $FloorToolsCommit 2>$null }
+      else { & git -C $FloorTools -c advice.detachedHead=false checkout --quiet $FloorToolsCommit 2>$null }
+      if ($LASTEXITCODE -eq 0 -and (Test-FloorToolsPin)) {
+        Done "The Floor tools are up to date ($FloorTools, commit $FloorToolsShort)"
+      } else {
+        Say ("  !!  Could not bring $FloorTools to commit ${FloorToolsShort}: it has commits or changes of its own, or " +
+             "is on another branch. It was left as it is. Its tools are contract $(Get-FloorToolsContract); this " +
+             "editor uses up to $FloorToolsContract and leaves out what they can't do.")
+      }
     }
   }
 } elseif (Test-Path -LiteralPath $FloorTools) {

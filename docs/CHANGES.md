@@ -18,6 +18,7 @@
 - **Known**:
   - The live look has run on one Floor, with HX Edit open: a block look change reached the Floor in about a third of a second, and Undo took it back. It hasn't had long everyday use yet.
   - There is no switch in the app for the live look yet: it is one command (see Setup).
+  - With the live look on, the link bridge's log in your Temp folder (`hx-unbound-winusb-proxy.log`) grows by about 3 MB an hour while HX Edit is open. HX Edit Unbound shrinks it to its useful lines, at most 512 KB, each time it starts and after HX Edit closes.
   - The classic Floor look page doesn't start the live look. The Workbench and Focus Mode do.
   - At most 383 block looks fit across all presets. Two blocks of the same model in one preset share a look.
 

@@ -1535,6 +1535,10 @@ def main():
     device = frida.get_local_device()
     if any(p.name.lower() in {'hx edit.exe', 'hx edit nam.exe'} for p in device.enumerate_processes()):
         raise RuntimeError('Close the open HX Edit window, then start HX Edit Unbound again.')
+    # (no HX Edit runs, so no proxy has its log open: the log is tidied now and after HX Edit closes, link_proxy.tidy_log)
+    tidied = link_proxy.tidy_log()
+    if tidied:
+        trace(tidied)
     if not CONVERTER.is_file():
         raise FileNotFoundError('Keep the helix-lt-nam checkout next to this editor\'s folder for the built-in converter.')
 
@@ -1596,6 +1600,9 @@ def main():
         SHOWN = name_gear(exe.parent / 'res', shown)
         run_editor(exe, workspace, device, profiles, firmware, floor_reference=args.floor_reference,
                    tone_window=args.tone_window, navigation=args.navigation)
+    tidied = link_proxy.tidy_log()          # (the proxy's log, as at the start: HX Edit has closed)
+    if tidied:
+        trace(tidied)
     # (HX Edit closed: a preset left unsaved is a discard. The close's look then puts the saved look back on the Floor's
     # screen when the live look had put a draft there: floor_send.note_draft)
     drop_look_draft('close')

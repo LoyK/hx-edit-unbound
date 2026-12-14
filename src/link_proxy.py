@@ -181,6 +181,93 @@ def check_clean(copy_folder):
                            % (found[0].name, copy_folder, SETTING, USER_SETTING))
 
 
+# The proxy's log. The pinned build opens HXU_PROXY_LOG, else %TEMP%\hx-unbound-winusb-proxy.log, once as it loads,
+# appends to it (shared for reading and writing, not for deleting) and never trims it. It has no switch to quiet it:
+# HXU_PROXY_LOG is only a path, and an unusable one turns off every line, the useful ones too. While HX Edit runs with
+# the bridge it logs "WinUsb_AbortPipe on the IN pipe ..." every 100 ms (about 3 MB an hour; soak of 2026-12-15). So
+# the launcher tidies that file when no proxy has it open: before HX Edit starts and after it closes. A run of the same
+# line becomes its first line plus one line that counts the rest; then only the last LOG_KEEP bytes are kept. Every
+# other line (loaded, bridge started/stopped, pipe, client, refused frames, errors) stays. A path set by hand in
+# HXU_PROXY_LOG (a test or a diagnosis) is left as it is.
+LOG_NAME = 'hx-unbound-winusb-proxy.log'
+LOG_KEEP = 512 * 1024
+_LOG_LINE = re.compile(rb'^(\d\d:\d\d:\d\d\.\d{3}) \[\d+\] (.*)$')
+
+
+def log_path(environ=None):
+    """The proxy log the launcher tidies: the proxy's default, in the folder GetTempPathW gives as the proxy sees it;
+    None when HXU_PROXY_LOG names another file."""
+    environ = os.environ if environ is None else environ
+    if environ.get('HXU_PROXY_LOG', '').strip():
+        return None
+    folder = None
+    if os.name == 'nt':
+        import ctypes
+        buffer = ctypes.create_unicode_buffer(300)
+        n = ctypes.windll.kernel32.GetTempPathW(len(buffer), buffer)
+        folder = buffer.value if 0 < n < len(buffer) else None
+    if not folder:
+        import tempfile
+        folder = tempfile.gettempdir()
+    return Path(folder) / LOG_NAME
+
+
+def compacted(data, keep=LOG_KEEP):
+    """The log's bytes, tidied: each run of lines with the same text (after the time and thread) keeps its first line,
+    and one line at the time of its last says how many more there were; then at most `keep` bytes, from a line start."""
+    lines = data.splitlines()
+    out, i = [], 0
+    while i < len(lines):
+        match = _LOG_LINE.match(lines[i])
+        j = i + 1
+        if match:
+            while j < len(lines):
+                other = _LOG_LINE.match(lines[j])
+                if not other or other.group(2) != match.group(2):
+                    break
+                j += 1
+        out.append(lines[i])
+        if j - i == 2:
+            out.append(lines[i + 1])
+        elif j - i > 2:
+            last = _LOG_LINE.match(lines[j - 1]).group(1)
+            out.append(b'%s [launcher] the line above %d more times, until here' % (last, j - i - 1))
+        i = j
+    text = b''.join(line + b'\r\n' for line in out)
+    if len(text) > keep:
+        start = text.find(b'\n', len(text) - keep) + 1
+        text = b'(older lines removed by HX Edit Unbound\'s launcher)\r\n' + text[start:]
+    return text
+
+
+def tidy_log(path=None, environ=None, keep=LOG_KEEP):
+    """Tidy the proxy log (compacted) when no proxy has it open; its trace.log line when it changed, else None.
+    path: the log (default log_path(), None for a path set by hand)."""
+    path = log_path(environ) if path is None else Path(path)
+    if path is None or not path.is_file():
+        return None
+    held = path.with_name(path.name + '.tidying')
+    try:
+        os.replace(path, held)          # (refused while a proxy has it open: it doesn't share deleting)
+    except OSError:
+        return {'type': 'startup', 'event': 'winusb-proxy-log', 'log': str(path), 'tidied': False,
+                'why': 'in use or not movable'}
+    try:
+        data = held.read_bytes()
+        text = compacted(data, keep)
+        with open(path, 'xb') as log:  # (a proxy can't have made a new one: no HX Edit runs now)
+            log.write(text)
+        held.unlink()
+    except OSError as error:
+        if held.exists() and not path.exists():
+            os.replace(held, path)
+        return {'type': 'startup', 'event': 'winusb-proxy-log', 'log': str(path), 'tidied': False, 'why': str(error)}
+    if len(text) == len(data):
+        return None
+    return {'type': 'startup', 'event': 'winusb-proxy-log', 'log': str(path), 'tidied': True, 'bytes': len(data),
+            'kept': len(text)}
+
+
 def describe(placed, digest, environ=None, by='test'):
     """The trace.log line for a launch with the proxy. by: "test" (HX_EDIT_WINUSB_PROXY) or "setting" (linkBridge)."""
     environ = os.environ if environ is None else environ

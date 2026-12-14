@@ -184,7 +184,7 @@ def check_clean(copy_folder):
 # The proxy's log. The pinned build opens HXU_PROXY_LOG, else %TEMP%\hx-unbound-winusb-proxy.log, once as it loads,
 # appends to it (shared for reading and writing, not for deleting) and never trims it. It has no switch to quiet it:
 # HXU_PROXY_LOG is only a path, and an unusable one turns off every line, the useful ones too. While HX Edit runs with
-# the bridge it logs "WinUsb_AbortPipe on the IN pipe ..." every 100 ms (about 3 MB an hour; soak of 2026-12-15). So
+# the bridge it logs "WinUsb_AbortPipe on the IN pipe ..." every 100 ms (about 3 MB an hour; soak of 2026-12-14). So
 # the launcher tidies that file when no proxy has it open: before HX Edit starts and after it closes. A run of the same
 # line becomes its first line plus one line that counts the rest; then only the last LOG_KEEP bytes are kept. Every
 # other line (loaded, bridge started/stopped, pipe, client, refused frames, errors) stays. A path set by hand in

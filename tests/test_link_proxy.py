@@ -144,7 +144,7 @@ def stamp(ms):
 
 
 def soak_log(aborts=17272):
-    """A log shaped like the 2026-12-15 soak's after 35 minutes: the useful lines, then an abort every 100 ms."""
+    """A log shaped like the 2026-12-14 soak's after 35 minutes: the useful lines, then an abort every 100 ms."""
     start = 10 * 3600000 + 9 * 60000
     lines = [stamp(start) + b' [4120] proxy 6F2A0000 loaded in process 9000; real WinUSB C:\\Windows\\SysWOW64\\winusb.dll: '
              b'loaded; pinned',

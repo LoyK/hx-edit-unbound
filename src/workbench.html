@@ -510,35 +510,17 @@
   .snaps button.naming { padding: 0 4px 0 10px; max-width: none; background: var(--raise2); }
   .snaps button.naming input { height: 22px; width: 104px; border-radius: 5px; background: #0e1014; border: 1px solid #b070e0; box-shadow: 0 0 0 3px rgb(176 112 224 / .22); color: var(--ink); font: inherit; padding: 0 6px; outline: none; user-select: text; -webkit-user-select: text; }
   .snaps button.naming em { font-style: normal; font-size: 11px; color: var(--faint); margin: 0 4px 0 2px; }
-  /* a snapshot's colour (its LED on the Floor), drawn as SNAP_LOOK says: A a dot before the number, B the number in a ring
-     of its colour, C a bar along the button's foot, thicker under the pointer. A click on the dot, the number (B) or the
-     bar (C) opens the colour list. Auto is HX Edit's own choice per snapshot: a muted rainbow;
-     Off: the dark grey of a block's light that is off. */
-  .snaps button { --btn: #0e1014; }
-  .snaps button.on { --btn: var(--raise2); }
+  /* a snapshot's colour (its LED on the Floor): a dot before the number; a click on it opens the colour list. Auto is HX
+     Edit's own choice per snapshot: a muted rainbow; Off: the dark grey of a block's light that is off. The button
+     grows by the dot's room, so the name keeps its own. */
+  .snaps button:not(.grp):not(.naming) { padding-left: 10px; max-width: 163px; }
   .snapled { width: 8px; height: 8px; border-radius: 50%; flex: none; position: relative; cursor: pointer; }
   .snapled::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }          /* (a bigger target) */
   .snapled.lit { background: var(--led); box-shadow: 0 0 4px color-mix(in srgb, var(--led) 55%, transparent); }
   .snapled.auto { background: conic-gradient(from 200deg, #f62600, #fbcd30, #28ff1b, #3c95fd, #bd10e0, #f62600); opacity: .8; }
   .snapled.off { background: #3a3e48; }
+  .snaps .snapled { margin-right: -1px; }
   .snaps .snapled:hover { outline: 2px solid rgb(255 255 255 / .28); outline-offset: 2px; }
-  .snaps[data-look="A"] button:not(.grp):not(.naming) { padding-left: 10px; max-width: 163px; }   /* (the dot's room: names keep theirs) */
-  .snaps[data-look="A"] .snapled { margin-right: -1px; }
-  .snaps[data-look="B"] button:not(.grp):not(.naming) { padding-left: 7px; gap: 6px; }
-  .snaps[data-look="B"] .num.pick { position: relative; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; font-size: 11.5px; cursor: pointer; }
-  .snaps[data-look="B"] .num.pick:hover { background: rgb(255 255 255 / .08); }
-  .snaps[data-look="B"] .num.c-lit { box-shadow: inset 0 0 0 1.5px var(--led), 0 0 5px color-mix(in srgb, var(--led) 45%, transparent); }
-  .snaps[data-look="B"] .num.c-off { box-shadow: inset 0 0 0 1.5px #3a3e48; }
-  .snaps[data-look="B"] .num.c-auto::before { content: ''; position: absolute; inset: 0; border-radius: 50%; padding: 1.5px; opacity: .75;
-    background: conic-gradient(from 200deg, #f62600, #fbcd30, #28ff1b, #3c95fd, #bd10e0, #f62600);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
-  .snaps[data-look="C"] .snapled { position: absolute; left: 10px; right: 10px; bottom: 0; width: auto; height: 8px; border-radius: 0;
-    background: none; box-shadow: none; opacity: 1; outline: none; }
-  .snaps[data-look="C"] .snapled::after { inset: auto 0 2px 0; height: 2px; border-radius: 1px; }
-  .snaps[data-look="C"] .snapled:hover::after { height: 4px; bottom: 1px; }
-  .snaps[data-look="C"] .snapled.lit::after { background: var(--led); box-shadow: 0 0 4px color-mix(in srgb, var(--led) 55%, transparent); }
-  .snaps[data-look="C"] .snapled.auto::after { background: linear-gradient(90deg, #f62600, #fbcd30, #28ff1b, #3c95fd, #bd10e0); opacity: .55; }
-  .snaps[data-look="C"] .snapled.off::after { background: #3a3e48; }
   .drop.colors { min-width: 190px; }
   .drop.colors h6 { margin: 0; padding: 5px 8px 6px; font-size: 11.5px; font-weight: 500; color: var(--faint); }
   .drop.colors button { grid-template-columns: 24px 1fr; }
@@ -2790,7 +2772,6 @@ function drawBar() {
   // the snapshots as buttons: four at a time, the other four behind one more
   const names = state.snapshots || [], on = Number.isInteger(state.snapshot) ? state.snapshot : -1;
   $('snaps').hidden = !names.length;
-  $('snaps').dataset.look = SNAP_LOOK;
   // (a colour list open on a preset or a snapshot that is gone, or one whose colour is no longer read: it closes)
   if (colorsFor && (colorsFor.preset !== presetWord() || !snapshotLed(snapshotColorShown(colorsFor.index)))) closeSnapColors();
   if (naming && naming.what === 'snapshot') return;              // (the name box stays as it is while it is open)
@@ -2800,17 +2781,14 @@ function drawBar() {
     const pen = el('i', 'pen'); pen.innerHTML = PEN; pen.title = 'Rename this snapshot';
     pen.onclick = e => { e.stopPropagation(); startRename('snapshot', index); };
     // (its colour, when HX Edit's reading has one and the colour names are known: a click on the dot chooses another)
-    const color = snapshotColorShown(index), led = snapshotLed(color), num = el('b', 'num', String(index + 1));
+    const color = snapshotColorShown(index), led = snapshotLed(color);
     if (led) {
-      // (A: the dot before the number; B: the number itself in a ring of the colour; C: the dot drawn as a bar at the foot)
-      const pick = SNAP_LOOK === 'B' ? num : led;
-      pick.title = 'Snapshot colour: ' + snapshotColorName(color) + ' (click to change)';
-      pick.onclick = e => { e.stopPropagation(); openSnapColors(index); };
-      pick.ondblclick = e => e.stopPropagation();
-      if (SNAP_LOOK === 'B') { num.classList.add('pick', 'c-' + workbenchSnapshotLed(color).kind); if (led.style.getPropertyValue('--led')) num.style.setProperty('--led', led.style.getPropertyValue('--led')); }
-      else button.append(led);
+      led.title = 'Snapshot colour: ' + snapshotColorName(color) + ' (click to change)';
+      led.onclick = e => { e.stopPropagation(); openSnapColors(index); };
+      led.ondblclick = e => e.stopPropagation();
+      button.append(led);
     }
-    button.append(num, el('span', '', name || 'Snapshot ' + (index + 1)), pen);
+    button.append(el('b', 'num', String(index + 1)), el('span', '', name || 'Snapshot ' + (index + 1)), pen);
     button.dataset.index = index;
     button.title = 'Snapshot ' + (index + 1) + (name ? ': ' + name : '') + ' (double-click to rename)';
     button.onclick = () => { if (!naming) ask('snapshot', index); };
@@ -2984,7 +2962,6 @@ function snapshotShown(index, name) {
 // HX Edit's own Set Snapshot Color: one undo step, the unsaved dot shows, Save keeps it. The page shows the new colour
 // until HX Edit's reading has it (or says it could not, after RENAME_WAIT_MS), as for a name.
 let recolored = null, colorsFor = null;
-const SNAP_LOOK = 'A';                    // how a snapshot's colour is drawn on its button: 'A', 'B' or 'C' (see the CSS)
 const snapshotColorName = color => String((catalog && catalog.ledColors || [])[color] || '');
 function snapshotLed(color) {
   const look = workbenchSnapshotLed(color);
@@ -3030,7 +3007,7 @@ function pickSnapColor(index, color) {
   drawBar();
 }
 // (a click elsewhere closes the list; Esc closes it and nothing else)
-addEventListener('pointerdown', e => { if (!$('snapColors').hidden && !e.target.closest('#snapColors, #snaps .snapled, #snaps .num.pick')) closeSnapColors(); });
+addEventListener('pointerdown', e => { if (!$('snapColors').hidden && !e.target.closest('#snapColors, #snaps .snapled')) closeSnapColors(); });
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('snapColors').hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeSnapColors(); }
 }, true);

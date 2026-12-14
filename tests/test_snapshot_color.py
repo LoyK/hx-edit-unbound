@@ -166,15 +166,14 @@ class SnapshotColorPageTests(unittest.TestCase):
     def test_the_dot_on_a_snapshots_button_opens_the_list_and_a_choice_is_asked(self):
         source = page()
         self.assertIn('<div class="drop colors" id="snapColors" hidden></div>', source)
-        self.assertIn("const color = snapshotColorShown(index), led = snapshotLed(color), num = el('b', 'num', String(index + 1));", source)
-        self.assertIn("const pick = SNAP_LOOK === 'B' ? num : led;", source)     # (B: the number is the way in)
-        self.assertIn("pick.onclick = e => { e.stopPropagation(); openSnapColors(index); };", source)
-        self.assertIn("pick.ondblclick = e => e.stopPropagation();", source)     # (not a rename)
+        self.assertIn("const color = snapshotColorShown(index), led = snapshotLed(color);", source)
+        self.assertIn("led.onclick = e => { e.stopPropagation(); openSnapColors(index); };", source)
+        self.assertIn("led.ondblclick = e => e.stopPropagation();", source)      # (not a rename)
         self.assertIn("row.onclick = () => { closeSnapColors(); pickSnapColor(index, color); };", source)
         self.assertIn("ask('snapColor', {index, color});", source)
         self.assertIn("'Saved with the preset. Undo takes it back.'", source)
         # a click elsewhere or Esc closes it; another preset closes it; the tool window steps aside while it is open
-        self.assertIn("if (!$('snapColors').hidden && !e.target.closest('#snapColors, #snaps .snapled, #snaps .num.pick')) closeSnapColors();", source)
+        self.assertIn("if (!$('snapColors').hidden && !e.target.closest('#snapColors, #snaps .snapled')) closeSnapColors();", source)
         self.assertIn("if (e.key === 'Escape' && !$('snapColors').hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeSnapColors(); }", source)
         self.assertIn("if (colorsFor && (colorsFor.preset !== presetWord() || !snapshotLed(snapshotColorShown(colorsFor.index)))) closeSnapColors();", source)
         self.assertIn("const topMenuOpen = () => !$('presetList').hidden || !$('menu').hidden || !$('snapColors').hidden ||", source)
@@ -182,17 +181,13 @@ class SnapshotColorPageTests(unittest.TestCase):
         self.assertEqual(re.findall(r'\n\s*(\.led[.:\w-]*)\s*\{', source), ['.led', '.led.off'])
         self.assertIn('  .led { width: 7px; height: 7px; border-radius: 50%;', source)
 
-    def test_one_switch_picks_how_the_colour_is_drawn(self):
-        # (Nick, 2026-12-14, after the live check: the look of the snapshot bar; three looks to choose from)
+    def test_the_dot_sits_evenly_and_the_name_keeps_its_room(self):
+        # (Nick, 2026-12-14, after the live check: "not 100% aligned"; look A of three)
         source = page()
-        switch = re.findall(r"^const SNAP_LOOK = '([ABC])';", source, re.M)
-        self.assertEqual(len(switch), 1)
-        self.assertIn("$('snaps').dataset.look = SNAP_LOOK;", source)
-        for look in 'ABC':
-            self.assertIn(f'.snaps[data-look="{look}"]', source)
-        # the name keeps its room beside the dot (A), the pen its own at the end
-        self.assertIn('.snaps[data-look="A"] button:not(.grp):not(.naming) { padding-left: 10px; max-width: 163px; }', source)
-        self.assertIn('.snaps button { position: relative; padding-right: 24px; }', source)
+        self.assertIn('.snaps button:not(.grp):not(.naming) { padding-left: 10px; max-width: 163px; }', source)
+        self.assertIn('.snapled { width: 8px; height: 8px; border-radius: 50%; flex: none; position: relative; cursor: pointer; }', source)
+        self.assertIn('.snaps .snapled { margin-right: -1px; }', source)
+        self.assertIn('.snaps button { position: relative; padding-right: 24px; }', source)        # (the pen's room)
 
     @unittest.skipUnless(NODE, 'node is not installed')
     def test_the_new_colour_shows_until_hx_edits_reading_has_it_or_says_it_did_not(self):

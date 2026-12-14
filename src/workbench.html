@@ -512,9 +512,12 @@
   .snaps button.naming em { font-style: normal; font-size: 11px; color: var(--faint); margin: 0 4px 0 2px; }
   /* a snapshot's colour (its LED on the Floor): a dot before the number; a click on it opens the colour list. Auto is HX
      Edit's own choice per snapshot: a muted rainbow; Off: the dark grey of a block's light that is off. The button
-     grows by the dot's room, so the name keeps its own. */
-  .snaps button:not(.grp):not(.naming) { padding-left: 10px; max-width: 163px; }
-  .snapled { width: 8px; height: 8px; border-radius: 50%; flex: none; position: relative; cursor: pointer; }
+     grows by the dot's room, so the name keeps its own. The dot stands on the text's baseline (the row's items are
+     baseline-aligned, the padding keeping the text where centring put it) and is lifted by half the capitals' height
+     (Bahnschrift: .69em) less half its own: its centre is on the centre of the digit's ink at any scale (Nick,
+     2026-12-14: centred on the box, it sat 2.5 px below the text at 100%). */
+  .snaps button:not(.grp):not(.naming) { padding-left: 10px; max-width: 163px; align-items: baseline; padding-top: calc((28px - 1.25em) / 2); }
+  .snapled { width: 8px; height: 8px; border-radius: 50%; flex: none; position: relative; cursor: pointer; transform: translateY(calc(4px - .345em)); }
   .snapled::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }          /* (a bigger target) */
   .snapled.lit { background: var(--led); box-shadow: 0 0 4px color-mix(in srgb, var(--led) 55%, transparent); }
   .snapled.auto { background: conic-gradient(from 200deg, #f62600, #fbcd30, #28ff1b, #3c95fd, #bd10e0, #f62600); opacity: .8; }
@@ -524,6 +527,7 @@
   .drop.colors { min-width: 190px; }
   .drop.colors h6 { margin: 0; padding: 5px 8px 6px; font-size: 11.5px; font-weight: 500; color: var(--faint); }
   .drop.colors button { grid-template-columns: 24px 1fr; }
+  .drop.colors button { align-items: baseline; padding-top: calc((29px - 1.25em) / 2); }   /* (the dot on the name's capitals, as above) */
   .drop.colors .snapled { margin: 0; }
   .drop.colors p { margin: 4px 8px 3px; font-size: 11.5px; color: var(--faint); }
   .pair { display: flex; gap: 6px; }

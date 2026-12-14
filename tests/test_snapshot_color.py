@@ -181,11 +181,10 @@ class SnapshotColorPageTests(unittest.TestCase):
         self.assertEqual(re.findall(r'\n\s*(\.led[.:\w-]*)\s*\{', source), ['.led', '.led.off'])
         self.assertIn('  .led { width: 7px; height: 7px; border-radius: 50%;', source)
 
-    def test_the_dot_sits_evenly_and_the_name_keeps_its_room(self):
+    def test_the_dot_keeps_its_room_and_the_pen_its_own(self):
         # (Nick, 2026-12-14, after the live check: "not 100% aligned"; look A of three)
         source = page()
-        self.assertIn('.snaps button:not(.grp):not(.naming) { padding-left: 10px; max-width: 163px; }', source)
-        self.assertIn('.snapled { width: 8px; height: 8px; border-radius: 50%; flex: none; position: relative; cursor: pointer; }', source)
+        self.assertIn('.snaps button:not(.grp):not(.naming) { padding-left: 10px; max-width: 163px;', source)
         self.assertIn('.snaps .snapled { margin-right: -1px; }', source)
         self.assertIn('.snaps button { position: relative; padding-right: 24px; }', source)        # (the pen's room)
 
@@ -215,6 +214,93 @@ class SnapshotColorPageTests(unittest.TestCase):
         # no dot without the colour names, or for anything that is not one of the colours
         self.assertEqual(run_js_source(world, '[!!snapshotLed(8), !!snapshotLed(null), !!snapshotLed(12)]'), [True, False, False])
         self.assertEqual(run_js_source(world + 'catalog = {ledColors: []};', '!!snapshotLed(8)'), False)
+
+
+EDGE = next((path for path in (Path(r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'),
+                               Path(r'C:\Program Files\Microsoft\Edge\Application\msedge.exe')) if path.is_file()), None)
+INK_PAGE = """
+addEventListener('load', () => {
+  receive({type: 'catalog', catalog: {nam: ['HD2_AmpNAMLite'], models: [], categories: [], ledColors: %s, loads: {}, inputs: [], outputs: [], captureTabs: {}}});
+  receive({type: 'state', state: {blocks: [], selected: null, values: {}, captures: [], preset: {setlist: 3, number: 32, name: 'Spare'},
+    presets: null, snapshots: ['Clean', 'Crunch', 'Lead Boost', 'Ambient'], snapshotColors: [1, 6, 8, 2], snapshot: 1, undo: null, tempo: 120, topology: ['A', 'A']}});
+  setTimeout(() => {
+    if (location.hash === '#list') openSnapColors(2);
+    const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+    // the dot beside its snapshot's digit; in the list, beside the name's capital (its first 7 px)
+    const rows = location.hash === '#list'
+      ? [...document.querySelectorAll('#snapColors button')].map(b => { const t = b.querySelector('span').getBoundingClientRect(); return {row: box(b), dot: box(b.querySelector('.snapled')), ink: [t.left, t.top, t.left + 7, t.bottom]}; })
+      : [...document.querySelectorAll('#snaps button[data-index]')].map(b => ({row: box(b), dot: box(b.querySelector('.snapled')), ink: box(b.querySelector('.num'))}));
+    const pre = document.createElement('pre'); pre.id = 'rects'; pre.textContent = JSON.stringify(rows); document.body.append(pre);
+  }, 300);
+});
+"""
+
+
+@unittest.skipUnless(EDGE, 'Microsoft Edge is not installed (the page is drawn by it headless)')
+class SnapshotDotInkTests(unittest.TestCase):
+    """Nick, 2026-12-14 (at 100% scale): "the dot looks like it's lower than the text". Centred on the button's box, the
+    dot's ink sat 2.5 px below the digit's (the text's ink sits above its line box's centre in Bahnschrift). Measured as
+    he would see it: the page drawn by Edge at each scale, the rows of the dot's pixels against the rows of the digit's
+    (or, in the colour list, the name's capital) beside it; their centres within half a CSS pixel."""
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        import tempfile
+        cls.folder = tempfile.TemporaryDirectory()
+        here = Path(cls.folder.name)
+        for name in ROOT.glob('*.js'):
+            shutil.copy(name, here / name.name)
+        (here / 'ink.js').write_text(INK_PAGE % json.dumps(COLORS), encoding='utf-8')
+        (here / 'workbench.html').write_text(page().replace('</body>', '<script src="ink.js"></script>\n</body>', 1), encoding='utf-8')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    def offsets(self, scale, part):
+        import html
+        import json
+        from PIL import Image
+        here = Path(self.folder.name)
+        url = (here / 'workbench.html').as_uri() + '#' + part
+        run = [str(EDGE), '--headless=new', '--disable-gpu', '--hide-scrollbars', f'--user-data-dir={here / "profile"}',
+               '--window-size=1400,600', '--virtual-time-budget=3000', f'--force-device-scale-factor={scale}']
+        shot = here / f'{part}-{scale}.png'
+        subprocess.run(run + [f'--screenshot={shot}', url], capture_output=True, timeout=90)
+        dom = subprocess.run(run + ['--dump-dom', url], capture_output=True, timeout=90, text=True, encoding='utf-8').stdout
+        found = re.search(r'<pre id="rects">(.*?)</pre>', dom, re.S)
+        self.assertTrue(found and shot.is_file(), 'Edge did not draw the page')
+        picture = Image.open(shot).convert('RGB')
+
+        def middle(box, row, ground):
+            # the rows whose strongest pixel differs from the ground by at least half the strongest in the box
+            x0, x1 = int(round(box[0] * scale)), int(round(box[2] * scale))
+            ys = range(int(round((row[1] + 1) * scale)), int(round((row[3] - 1) * scale)))
+            strength = [max(max(abs(a - b) for a, b in zip(picture.getpixel((x, y)), ground)) for x in range(x0, x1)) for y in ys]
+            lit = [y for y, d in zip(ys, strength) if d >= max(strength) / 2]
+            return (lit[0] + lit[-1]) / 2
+
+        out = []
+        for item in json.loads(html.unescape(found.group(1))):
+            row = item['row']
+            ground = picture.getpixel((int((row[0] + 3) * scale), int((row[1] + 3) * scale)))
+            out.append((middle(item['dot'], row, ground) - middle(item['ink'], row, ground)) / scale)
+        return out
+
+    def test_the_dot_is_level_with_the_digit_beside_it(self):
+        for scale in (1, 1.25, 1.5):
+            offsets = self.offsets(scale, 'bar')
+            self.assertEqual(len(offsets), 4)
+            for offset in offsets:
+                self.assertLessEqual(abs(offset), 0.5, f'at {scale:g}x the dot is {offset:+.2f} px from the digit: {offsets}')
+
+    def test_the_colour_lists_dots_are_level_with_the_names(self):
+        for scale in (1, 1.25, 1.5):
+            offsets = self.offsets(scale, 'list')
+            self.assertEqual(len(offsets), len(COLORS))
+            for number, offset in enumerate(offsets):
+                self.assertLessEqual(abs(offset), 0.5, f'at {scale:g}x colour {number}: {offset:+.2f} px: {offsets}')
 
 
 if __name__ == '__main__':

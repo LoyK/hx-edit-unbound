@@ -629,7 +629,7 @@ function installFocusView(options, parts) {
     }
   }
   let known = null, knownAt = 0, changed = true, wanted = null, onFloor = [], assign = null, assignTraced = '';
-  let header = {preset: null, snapshots: [], presets: null, tempo: null, topology: [null, null], setlists: null};   // the top bar's preset, snapshot names and preset list (full readings)
+  let header = {preset: null, snapshots: [], snapshotColors: [], presets: null, tempo: null, topology: [null, null], setlists: null};   // the top bar's preset, snapshot names and preset list (full readings)
   // The Workbench's look at another setlist (focusLookStep), and a preset of another setlist asked of HX Edit's list.
   let looking = null, loadingIn = null;
   const LOAD_IN_MS = 5000;
@@ -787,7 +787,7 @@ function installFocusView(options, parts) {
     // The loaded preset's number and name (nam_view reads HX Edit's own header) and its snapshots' names.
     let preset = null;
     try { const read = namView.presetHeader?.(); if (read) preset = {setlist: read.setlist, number: read.preset, name: read.name}; } catch (_) { preset = null; }
-    const snapshots = [];
+    const snapshots = [], snapshotColors = [];
     const tempo = targetBinding.peekGlobal(editor, 'global', '@tempo');
     // Each path's routing as HX Edit keeps it: "A" one lane, "SABJ" split and mixer, "SAB" two outputs, "ABJ" two
     // inputs, "AB" two separate lanes (the Workbench draws the chain from it).
@@ -796,6 +796,9 @@ function installFocusView(options, parts) {
       const name = targetBinding.peekGlobal(editor, 'snapshot' + index, '@name');
       if (typeof name !== 'string') break;
       snapshots.push(name);
+      // (its LED colour: the place in HX Edit's colour list, 0 Auto ... 11 Off; null when it is not a whole number there)
+      const color = targetBinding.peekGlobal(editor, 'snapshot' + index, '@ledcolor');
+      snapshotColors.push(Number.isInteger(color) && color >= 0 && color <= 11 ? color : null);
     }
     // The setlist's names, from HX Edit's own preset list (nam_view), when that list is this preset's setlist.
     let names = null;
@@ -824,7 +827,7 @@ function installFocusView(options, parts) {
     // (a preset's name can be renamed only when HX Edit's Librarian model is there and its guards held: setlists.js)
     let renameReady = false;
     try { renameReady = !!(setlists && setlists.canRename()); } catch (_) { renameReady = false; }
-    return {preset, snapshots, presets, tempo: typeof tempo === 'number' && Number.isFinite(tempo) ? tempo : null, topology, setlists: lists, renameReady};
+    return {preset, snapshots, snapshotColors, presets, tempo: typeof tempo === 'number' && Number.isFinite(tempo) ? tempo : null, topology, setlists: lists, renameReady};
   }
   // Value writes from the pane, and the drag HX Edit has been told has begun (ended by us if the pane never does).
   const writes = [];
@@ -990,6 +993,10 @@ function installFocusView(options, parts) {
       // The Workbench's name box in a snapshot's button: the snapshot's name in the edit buffer (target_binding
       // renameSnapshot: one undo step; Save keeps it, as any other change). A preset's name is not renamed here.
       targetBinding.renameSnapshot(editor, command.index, command.name);
+    } else if (command.action === 'snapColor') {
+      // The Workbench's colour list on a snapshot's button: the snapshot's LED colour in the edit buffer, as HX Edit's
+      // own Set Snapshot Color writes it (target_binding setSnapshotColor: one undo step; Save keeps it).
+      targetBinding.setSnapshotColor(editor, command.index, command.color);
     } else if (command.action === 'redo' || command.action === 'undo') {
       // HX Edit's own Undo / Redo (target_binding undo, redo: the Edit menu's entries), as the page's buttons ask.
       // Right after a preview (or right before it, for Redo) its own steps (to slot 128 and back) are stepped over as
@@ -1257,7 +1264,7 @@ function installFocusView(options, parts) {
           changed = true;
           send({type: 'focusPreset', number: command.number});
           send({type: 'toneTrace', reason: 'focus-view', stage: 'preset', number: command.number});
-        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename'].includes(command.action)) change(command);
+        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);
         else if (command.action) swap(command); else write(command);
       }
       catch (error) {
@@ -1266,7 +1273,7 @@ function installFocusView(options, parts) {
         // (HX Edit's -8611, no room by its own count: said plainly, focusRefusal)
         const refused = ['add', 'capture', 'model'].includes(command.action) ? focusRefusal(error, command.dsp) : null;
         if (refused) send({type: 'dspNotice', text: refused});
-        else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename'].includes(command.action)) send({type: 'dspNotice', text: 'HX Edit did not make that change.'});
+        else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) send({type: 'dspNotice', text: 'HX Edit did not make that change.'});
         // (a look that could not be asked: the page says that setlist could not be read; a load: said at once)
         if (command.action === 'look') looking = {setlist: command.setlist, at: Date.now(), state: 'failed'};
         if (command.action === 'presetIn') { loadingIn = null; send({type: 'dspNotice', text: 'HX Edit did not load that preset: ' + String(error.message)}); }
@@ -1288,7 +1295,7 @@ function installFocusView(options, parts) {
       if (place !== lastBounds) { lastBounds = place; send({type: 'focusBounds', window: window.toUInt32(), bounds}); }
       const panelCursor = toneView.cursorBlock();
       if (panelCursor && !panelCursor.editor.isNull()) editor = panelCursor.editor;
-      if (editor.isNull()) { publish({blocks: [], selected: null, values: {}, captures: [], preset: null, presets: null, snapshots: [], snapshot: null, undo: null}); return; }
+      if (editor.isNull()) { publish({blocks: [], selected: null, values: {}, captures: [], preset: null, presets: null, snapshots: [], snapshotColors: [], snapshot: null, undo: null}); return; }
       // (the selection as the preset itself keeps it, which follows every click on HX Edit's chain; the edit panel's
       // own, which the Workbench read before, stands still while HX Edit's Bypass/Controller Assign tab is open)
       const cursor = focusCursor(panelCursor, targetBinding.peekGlobal(editor, 'global', '@cursor_dsp'), targetBinding.peekGlobal(editor, 'global', '@cursor_group'));
@@ -1315,7 +1322,7 @@ function installFocusView(options, parts) {
       state.irs = plainIrs;
       state.otherCaptures = otherCaptures;
       state.versionCaptures = versionCaptures;
-      state.preset = header.preset; state.presets = header.presets; state.snapshots = header.snapshots; state.tempo = header.tempo; state.topology = header.topology;
+      state.preset = header.preset; state.presets = header.presets; state.snapshots = header.snapshots; state.snapshotColors = header.snapshotColors; state.tempo = header.tempo; state.topology = header.topology;
       state.setlists = header.setlists;
       state.slot128 = slot128 ? {name: slot128} : null;
       state.presetRenameReady = header.renameReady === true;
@@ -1560,7 +1567,7 @@ function installFocusView(options, parts) {
     if (timer) { clearInterval(timer); timer = null; }
     lastState = ''; lastBounds = ''; queued = false; known = null; changed = true; wanted = null; onFloor = []; addFollow = null; downFollow = null;
     pickKey = null; pickTries = 0;
-    header = {preset: null, snapshots: [], presets: null, tempo: null, topology: [null, null], setlists: null};
+    header = {preset: null, snapshots: [], snapshotColors: [], presets: null, tempo: null, topology: [null, null], setlists: null};
     looking = null; loadingIn = null; slot128 = ''; clearing = null; renaming = null;
     if (on) { timer = setInterval(ask, POLL_MS); ask(); }
     send({type: 'toneTrace', reason: 'focus-view', stage: on ? 'on' : 'off'});
@@ -1683,6 +1690,10 @@ function installFocusView(options, parts) {
                  writes.length < 32) {
         // (look sync, "lookMarksPreset": the look draft's mark, lookMarkCommand)
         writes.push({action: value.action, key: value.key});
+        queued = false; ask();
+      } else if (on && value.action === 'snapColor' && Number.isInteger(value.index) && value.index >= 0 && value.index <= 7 &&
+                 Number.isInteger(value.color) && value.color >= 0 && value.color <= 11 && writes.length < 32) {
+        writes.push({action: 'snapColor', index: value.index, color: value.color});
         queued = false; ask();
       } else if (on && ['undo', 'redo'].includes(value.action) && writes.length < 32) {
         askUndo(value.action);

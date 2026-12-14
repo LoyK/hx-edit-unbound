@@ -447,6 +447,41 @@ function installTargetBinding(options = {}) {
     new NativeFunction(entry, 'void', ['pointer'], 'thiscall')(buffer);
     return true;
   }
+  // The Workbench's colour list on a snapshot's button: the snapshot's LED colour in the edit buffer. HX Edit's own
+  // "Set Snapshot Color" (0x26fd3d, static study of HX Edit.exe 3.82, 2026-12-14) writes exactly this value: +0x80
+  // (= +0x7c with flags 0) with dsp -1, "snapshot<n>", "@ledcolor", Variant(5, n): an unsigned whole number, the
+  // place in its colour table (0xe48920: 0 Auto, 1 White ... 10 Pink, 11 Off), the order of HelixControls.json
+  // footswitchLED. Written as renameSnapshot writes a name: the single-change flag (one undo step), then the refresh
+  // flag (HX Edit's own views), and read back. Only a whole number 0..11 that is there now is replaced. Nothing is saved.
+  const SNAPSHOT_COLORS = 12;
+  function setSnapshotColor(editor, index, color) {
+    if (!editorReady(editor) || !Number.isInteger(index) || index < 0 || index > 7 || !Number.isInteger(color) ||
+        color < 0 || color >= SNAPSHOT_COLORS) fail('unsupported snapshot colour');
+    const group = 'snapshot' + index;
+    const before = parameter({editor, dsp: -1, blockName: group}, '@ledcolor');
+    // (HX Edit's own menu reads any whole-number kind there: 1, 4, 5, 6, 7; a float, a text or a switch is not one)
+    if (![1, 4, 5, 6, 7].includes(before.type) || !Number.isInteger(before.value) || before.value < 0 || before.value >= SNAPSHOT_COLORS) {
+      fail('unexpected snapshot colour');
+    }
+    if (before.value === color) return true;
+    for (const flags of [WRITE_FLAGS.single, WRITE_FLAGS.refresh]) {
+      let groupName = null, keyName = null;
+      const variant = emptyVariant();
+      try {
+        groupName = string(group); keyName = string('@ledcolor');
+        variant.writeU32(5); variant.add(8).writeU32(color);
+        const result = writeValue(editor, -1, groupName, keyName, variant, flags);
+        if (result < 0) fail(`HX Edit refused the snapshot's colour (${result})`);
+      } finally {
+        destroyVariant(variant);
+        if (keyName) destroyVariant(keyName);
+        if (groupName) destroyVariant(groupName);
+      }
+    }
+    const after = parameter({editor, dsp: -1, blockName: group}, '@ledcolor');
+    if (![1, 4, 5, 6, 7].includes(after.type) || after.value !== color) fail('the snapshot kept its old colour');
+    return true;
+  }
   // HX Edit's IR blocks (IR 1024, IR 2048...): their IR is a slot of the same IR store, the same Index as a NAM block's
   const IR_MODEL = /^HD2_ImpulseResponse\d{3,4}[A-Za-z]*$/;
   function setIndex(editor, dsp, blockName, slot, flags = 0x80000000) {
@@ -872,7 +907,7 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, markChanged, clearUndo, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo, canRedo, canUndo,
+  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setSnapshotColor, markChanged, clearUndo, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo, canRedo, canUndo,
            removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode };
 }
 

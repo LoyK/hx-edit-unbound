@@ -1000,6 +1000,26 @@ class FocusView:
             return None
         return {'action': 'rename', 'what': 'snapshot', 'index': index, 'name': name}
 
+    SNAPSHOT_COLORS = 12                 # HX Edit's snapshot colours: 0 Auto, 1 White ... 10 Pink, 11 Off (footswitchLED)
+
+    def checked_snapshot_color(self, value):
+        """The Workbench's colour list on a snapshot's button, as the command for focus_view.js, or None: a snapshot of
+        the loaded preset ({index, color}) and one of HX Edit's snapshot colours (its place in footswitchLED, 0 Auto),
+        not the one it has now. Only where the reading found a colour there (state snapshotColors)."""
+        state = self.state if isinstance(self.state, dict) else {}
+        names, colors = state.get('snapshots') or [], state.get('snapshotColors') or []
+        if not isinstance(value, dict):
+            return None
+        index, color = value.get('index'), value.get('color')
+        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < min(len(names), len(colors), 8):
+            return None
+        now = colors[index]
+        if isinstance(now, bool) or not isinstance(now, int):
+            return None
+        if isinstance(color, bool) or not isinstance(color, int) or not 0 <= color < self.SNAPSHOT_COLORS or color == now:
+            return None
+        return {'action': 'snapColor', 'index': index, 'color': color}
+
     PRESET_NAME = re.compile(r'[\x20-\x7e]{1,16}')
 
     def _checked_preset_rename(self, state, value):

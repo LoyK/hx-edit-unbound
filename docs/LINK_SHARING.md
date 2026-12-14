@@ -466,8 +466,9 @@ The Floor tools' side is in hx-unbound-floor (`HX_LINK`, `PipeLink`, the bridge-
   - `bridge-gone` (HX Edit closed meanwhile): the window goes on the usual way by itself. At the end it offers to open HX Edit Unbound rather than launching it.
 - **Art packs' words** follow the state's `bridge` flag. For example, "About 80 min · HX Edit stays open" and an **Apply** button in place of **Close HX Edit and apply**. Without the flag they're unchanged.
 - **Tests:** `tests/test_link_bridge_editor.py`.
+- **The file for users** (v0.9.0): `setup.ps1` step 5c downloads `WinUSB.dll` from the release `link-bridge-2026-12-07` into `link-bridge\` and keeps it only when its SHA-256 is `link_proxy.PINNED`. Turning it on: `docs/FLOOR-SETUP.md`, "Live look".
 - **Not built yet:**
-  - the DLL as a release asset that setup downloads, and an in-app switch;
+  - an in-app switch (today: one command that sets `"linkBridge"`);
   - the proxy's "fair turns";
   - the eMMC queue measurement (live).
 

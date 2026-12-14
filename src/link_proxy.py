@@ -36,7 +36,9 @@ PROXY_SETTINGS = ('HXU_PROXY_LOG', 'HXU_PROXY_LOG_FRAMES', 'HXU_BRIDGE_OFF', 'HX
 
 # settings.json's switch (off unless true), where the file is kept, and the one build it may be: the link-bridge CI
 # artifact of #43 commit c36792a (run 47882313998, MSVC 19.52.37029), the DLL that passed step 2 live on 2026-12-07.
-# A new proxy build means a new hash here, in the same change that is tested with it.
+# Users get that exact file from the release link-bridge-2026-12-07 (setup.ps1 $LinkBridgeTag, step 5c, which reads
+# this hash and keeps the download only when it matches). A new proxy build means a new hash here and a new release
+# tag in setup.ps1, in the same change that is tested with it: a CI rebuild on a newer MSVC gives other bytes.
 USER_SETTING = 'linkBridge'
 BUNDLED = Path(__file__).resolve().parent.parent / 'link-bridge' / NAME
 PINNED = '59a385dbc4f2f3b4378a1bc0bdf1ab1265ded81f8343382a23c02fca341785df'

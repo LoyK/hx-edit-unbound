@@ -28,6 +28,29 @@ def step(start, end):
     return SETUP[SETUP.index(start):SETUP.index(end)]
 
 
+def setup_function(name):
+    found = re.search(r'^function %s\(.*?^\}\n' % re.escape(name), SETUP, re.M | re.S)
+    assert found, 'setup.ps1 has no function %s' % name
+    return found.group(0)
+
+
+# PowerShell 7's own module folder, when it is installed. A Windows PowerShell started from PowerShell 7 (CI's shell,
+# or `powershell .\setup.ps1` typed in a PowerShell 7 terminal) inherits a PSModulePath with this folder first, and its
+# Microsoft.PowerShell.Utility then hides 5.1's Get-FileHash: run 49375745275 lost it in step 5c. (A stand-in module
+# does not do the same: 5.1 falls back to its own copy as soon as a built-in Utility cmdlet runs, so only the real
+# folder is used.)
+PWSH = shutil.which('pwsh')
+POWERSHELL_7_MODULES = Path(PWSH).resolve().parent / 'Modules' if PWSH else None
+
+
+def powershell_7_environ():
+    """os.environ with PSModulePath as PowerShell 7 hands it to a child: 7's own module folder first."""
+    import os
+    environ = {name: value for name, value in os.environ.items() if name.upper() != 'PSMODULEPATH'}   # (os.environ
+    environ['PSModulePath'] = ';'.join([str(POWERSHELL_7_MODULES), os.environ.get('PSModulePath', '')])  # names it
+    return environ                                                                                      # PSMODULEPATH)
+
+
 def ps_quote(text):
     return "'" + str(text).replace("'", "''") + "'"
 
@@ -228,13 +251,16 @@ class LinkBridgeStepTests(unittest.TestCase):
         self.served.parent.mkdir(parents=True)
         self.placed = self.editor / 'link-bridge' / 'WinUSB.dll'
 
+    environ = None                                              # (the environment as it is)
+
     def run_step(self, link_bridge='yes'):
         script = self.folder / 'step.ps1'
-        script.write_text(PREAMBLE + '$Here = %s\n$ArtRepo = %s\n$LinkBridgeTag = %s\n$LinkBridge = %s\n' % (
+        script.write_text(PREAMBLE + setup_function('Get-Sha256')
+            + '$Here = %s\n$ArtRepo = %s\n$LinkBridgeTag = %s\n$LinkBridge = %s\n' % (
             ps_quote(self.editor), ps_quote((self.folder / 'site').as_uri()), ps_quote(self.TAG), ps_quote(link_bridge))
             + step('# 5c. ', '# 6. '), encoding='utf-8')
         done = subprocess.run([POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script)],
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True, timeout=120, env=self.environ)
         return done.stdout + done.stderr
 
     def test_the_pinned_build_is_downloaded_and_kept(self):
@@ -268,6 +294,46 @@ class LinkBridgeStepTests(unittest.TestCase):
         said = self.run_step('no')
         self.assertIn('-LinkBridge no', said)
         self.assertFalse(self.placed.parent.exists())
+
+
+@unittest.skipUnless(POWERSHELL and PWSH, 'Windows PowerShell and PowerShell 7 are needed')
+class LinkBridgeStepFromPowerShell7Tests(LinkBridgeStepTests):
+    """Step 5c again, in a Windows PowerShell started from PowerShell 7: every test above must pass there as well."""
+
+    def setUp(self):
+        super().setUp()
+        self.environ = powershell_7_environ()
+
+    def test_this_powershell_has_no_get_filehash(self):
+        """Whether the case is real here (it was on CI's runner): the commands step 5c ran before Get-FileHash, then it."""
+        done = subprocess.run([POWERSHELL, '-NoProfile', '-Command',
+                               "Select-String -Pattern x -InputObject y | Out-Null; Write-Output x | Out-Null; "
+                               "Get-FileHash -LiteralPath $PSHOME\\powershell.exe"],
+                              capture_output=True, text=True, timeout=120, env=self.environ)
+        if "The term 'Get-FileHash' is not recognized" not in done.stdout + done.stderr:
+            self.skipTest('this PowerShell 7 (%s) leaves Get-FileHash to Windows PowerShell' % POWERSHELL_7_MODULES)
+
+
+class Sha256Tests(unittest.TestCase):
+    def test_setup_and_start_hash_files_without_get_filehash(self):
+        for script in ('setup.ps1', 'start.ps1'):
+            code = [line for line in (REPO / script).read_text(encoding='utf-8').splitlines()
+                    if not line.lstrip().startswith('#')]
+            self.assertFalse([line for line in code if 'Get-FileHash' in line], script)
+
+    @unittest.skipUnless(POWERSHELL, 'Windows PowerShell is needed')
+    def test_get_sha256_matches_hashlib(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        data = bytes(range(256)) * 1000
+        (folder / 'some file.bin').write_bytes(data)
+        script = folder / 'hash.ps1'
+        script.write_text(setup_function('Get-Sha256') + 'Set-Location -LiteralPath %s\nGet-Sha256 %s\n' % (
+            ps_quote(folder), ps_quote('.\\some file.bin')), encoding='utf-8')   # (a relative path, from the location)
+        environ = powershell_7_environ() if PWSH else None
+        done = subprocess.run([POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script)],
+                              capture_output=True, text=True, timeout=120, env=environ)
+        self.assertEqual(done.stdout.strip(), sha256(data).hexdigest(), done.stderr)
 
 
 if __name__ == '__main__':

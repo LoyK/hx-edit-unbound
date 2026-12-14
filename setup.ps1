@@ -63,6 +63,16 @@ function Stop-Setup([string]$text) {
   Write-Host 'Nothing else was changed. Run .\setup.ps1 again once that is done.'
   exit 1
 }
+# A file's SHA-256, through .NET rather than Get-FileHash: Windows PowerShell started from PowerShell 7 inherits 7's
+# PSModulePath, whose first Microsoft.PowerShell.Utility is 7's own, and Get-FileHash (a function of 5.1's copy of that
+# module) is then not found.
+function Get-Sha256([string]$path) {
+  $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path)
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  $stream = [System.IO.File]::OpenRead($full)
+  try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+  finally { $stream.Dispose(); $sha.Dispose() }
+}
 function Ask-YesNo([string]$question) {
   $answer = Read-Host "$question [y/N]"
   return $answer -match '^(y|yes)$'
@@ -87,7 +97,7 @@ if (-not (Test-Path -LiteralPath $HxEditExe)) {
   Stop-Setup ("HX Edit was not found in $HxEditFolder. Install the official Line 6 HX Edit 3.82 " +
               '(line6.com/software) in its default folder, then run setup again.')
 }
-$found = (Get-FileHash -Algorithm SHA256 -LiteralPath $HxEditExe).Hash.ToLowerInvariant()
+$found = Get-Sha256 $HxEditExe
 if ($found -ne $HxEditHash) {
   Stop-Setup ("The HX Edit in $HxEditFolder is not version 3.82. HX Edit Unbound works only with HX Edit 3.82: " +
               'install that version from line6.com/software, then run setup again.')
@@ -211,7 +221,6 @@ $LinkBridgeHash = $null
 $pinned = Select-String -LiteralPath (Join-Path $Here 'src\link_proxy.py') -Pattern "^PINNED = '([0-9a-f]{64})'" -ErrorAction SilentlyContinue |
   Select-Object -First 1
 if ($pinned) { $LinkBridgeHash = $pinned.Matches[0].Groups[1].Value }
-function Get-Sha256([string]$path) { return (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant() }
 if ($LinkBridge -eq 'no') { Skip 'No link bridge file (-LinkBridge no): the live look stays off' }
 elseif (-not $LinkBridgeHash) { Say '  !!  src\link_proxy.py names no link bridge build: the live look stays off.' }
 elseif ((Test-Path -LiteralPath $LinkBridgeFile) -and (Get-Sha256 $LinkBridgeFile) -eq $LinkBridgeHash) {

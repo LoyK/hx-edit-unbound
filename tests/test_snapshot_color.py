@@ -110,7 +110,7 @@ class SnapshotColorBindingTests(unittest.TestCase):
         self.assertIn('variant.writeU32(5); variant.add(8).writeU32(color);', body)
         self.assertIn('for (const flags of [WRITE_FLAGS.single, WRITE_FLAGS.refresh])', body)
         self.assertIn("fail('the snapshot kept its old colour')", body)
-        self.assertIn('setSnapshotColor, setValue,', source)
+        self.assertIn('renameSnapshot, setSnapshotColor,', source)
 
     @unittest.skipIf(not FIXTURE.is_file(), 'pinned editor fixture unavailable')
     def test_hx_edits_own_set_snapshot_color_writes_ledcolor_as_a_whole_number_from_its_colour_table(self):

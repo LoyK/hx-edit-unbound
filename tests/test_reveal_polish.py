@@ -1326,7 +1326,7 @@ class NickTryTests(unittest.TestCase):
 
     def test_u5_the_top_bars_menus_put_the_docked_window_aside(self):
         page = text('workbench.html')
-        self.assertIn("const topMenuOpen = () => !$('presetList').hidden || !$('menu').hidden || !!document.querySelector('body > .modal, body > .sticky');", page)
+        self.assertIn("const topMenuOpen = () => !$('presetList').hidden || !$('menu').hidden || !$('snapColors').hidden || !!document.querySelector('body > .modal, body > .sticky');", page)
         sync = between(page, 'function syncTool() {', '\nfunction toolPresentation(')
         self.assertIn("const hide = topMenuOpen(), place = hide ? {...rect, hide: true} : rect, placed = JSON.stringify(place);", sync)
         for opener in ('function openPresets() {', 'function closePresets(keepLook) {', 'function openMenu() {'):

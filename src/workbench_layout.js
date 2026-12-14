@@ -558,6 +558,19 @@ function workbenchNameDone(text, before, limit) {
   return name && name !== String(before == null ? '' : before).replace(/\s+$/, '') ? name : null;
 }
 
+// ---- a snapshot's colour -------------------------------------------------------------------------------------------
+// HX Edit's snapshot colours (its Set Snapshot Color table, 0xe48920 in HX Edit.exe 3.82), in the order of
+// HelixControls.json footswitchLED (the names the page shows: catalog.ledColors), with the swatch HX Edit draws for
+// each. Auto (0: the Floor's own colour for that snapshot) and Off (11) have none.
+const WORKBENCH_SNAPSHOT_RGB = Object.freeze([null, '#ffffff', '#f62600', '#ff8700', '#ffb057', '#fbcd30', '#28ff1b',
+                                              '#7ebaff', '#3c95fd', '#bd10e0', '#ffa7a7', null]);
+// How a snapshot's colour is drawn: {kind: 'auto' | 'off' | 'lit', rgb}, or null for anything that is not one of them.
+function workbenchSnapshotLed(color) {
+  if (!Number.isInteger(color) || color < 0 || color >= WORKBENCH_SNAPSHOT_RGB.length) return null;
+  return color === 0 ? {kind: 'auto', rgb: null} : color === WORKBENCH_SNAPSHOT_RGB.length - 1 ? {kind: 'off', rgb: null}
+                     : {kind: 'lit', rgb: WORKBENCH_SNAPSHOT_RGB[color]};
+}
+
 // A preset's new name is kept pending until the next Save (Nick, 2026-11-24: HX Edit renames only the copy stored on
 // the Floor, so the Workbench renames it right after HX Edit's Save): {key: "setlist:number", name}, for that preset
 // only. Enter with the stored name again: nothing pending.
@@ -847,3 +860,4 @@ if (typeof module !== 'undefined' && module.exports) {
  WORKBENCH_BACK_TRIES, workbenchBackAsk, workbenchSetlistName, workbenchSetlistCount, workbenchSlotRows, workbenchSlotCount, workbenchFreeRanges, workbenchSlotUsers, workbenchLoadedUse, workbenchVersionPlace, workbenchUnusedVersions, workbenchStatusOwner, workbenchStatusFor,
                      workbenchLevelKey, workbenchLevelTarget, workbenchLevelPlan, workbenchLevelChanges, workbenchLibraryWords, workbenchFirmwareNote };
 }
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {WORKBENCH_SNAPSHOT_RGB, workbenchSnapshotLed});

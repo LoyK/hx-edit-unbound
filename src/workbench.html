@@ -510,6 +510,18 @@
   .snaps button.naming { padding: 0 4px 0 10px; max-width: none; background: var(--raise2); }
   .snaps button.naming input { height: 22px; width: 104px; border-radius: 5px; background: #0e1014; border: 1px solid #b070e0; box-shadow: 0 0 0 3px rgb(176 112 224 / .22); color: var(--ink); font: inherit; padding: 0 6px; outline: none; user-select: text; -webkit-user-select: text; }
   .snaps button.naming em { font-style: normal; font-size: 11px; color: var(--faint); margin: 0 4px 0 2px; }
+  /* a snapshot's colour (its LED on the Floor): a dot at the button's start, a click on it opens the colour list */
+  .snapled { width: 16px; height: 16px; display: grid; place-items: center; flex: none; margin: 0 -4px 0 -6px; border-radius: 50%; }
+  .snapled::before { content: ''; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; }
+  .snapled.lit::before { background: var(--led); box-shadow: 0 0 5px var(--led); }
+  .snapled.auto::before { border: 1.5px solid var(--faint); }
+  .snapled.off::before { background: #2a2d34; border: 1px solid #3a3f4b; }
+  .snaps button .snapled:hover { background: var(--raise2); }
+  .drop.colors { min-width: 190px; }
+  .drop.colors h6 { margin: 0; padding: 5px 8px 6px; font-size: 11.5px; font-weight: 500; color: var(--faint); }
+  .drop.colors button { grid-template-columns: 24px 1fr; }
+  .drop.colors .snapled { margin: 0; }
+  .drop.colors p { margin: 4px 8px 3px; font-size: 11.5px; color: var(--faint); }
   .pair { display: flex; gap: 6px; }
   .grow { flex: 1; }
   .tempo { height: 34px; padding: 0 10px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); display: grid; place-items: center; line-height: 1; font-size: 15px; }
@@ -1111,6 +1123,7 @@
     <div class="view" role="group" aria-label="View"><button class="on" aria-pressed="true">Editor</button><button id="toFocus" aria-pressed="false" title="Focus Mode: the selected block, large, in its scene">Focus</button></div>
     <div class="drop" id="presetList" hidden></div>
     <div class="drop menu" id="menu" hidden></div>
+    <div class="drop colors" id="snapColors" hidden></div>
     <div class="toast" id="toast" role="status" hidden></div>
   </header>
 
@@ -2755,12 +2768,22 @@ function drawBar() {
   // the snapshots as buttons: four at a time, the other four behind one more
   const names = state.snapshots || [], on = Number.isInteger(state.snapshot) ? state.snapshot : -1;
   $('snaps').hidden = !names.length;
+  // (a colour list open on a preset or a snapshot that is gone, or one whose colour is no longer read: it closes)
+  if (colorsFor && (colorsFor.preset !== presetWord() || !snapshotLed(snapshotColorShown(colorsFor.index)))) closeSnapColors();
   if (naming && naming.what === 'snapshot') return;              // (the name box stays as it is while it is open)
   const group = snapGroup ?? (on >= 4 ? 1 : 0), first = group * 4;
   const buttons = names.slice(first, first + 4).map((saved, i) => {
     const index = first + i, button = el('button', index === on ? 'on' : ''), name = snapshotShown(index, saved);
     const pen = el('i', 'pen'); pen.innerHTML = PEN; pen.title = 'Rename this snapshot';
     pen.onclick = e => { e.stopPropagation(); startRename('snapshot', index); };
+    // (its colour, when HX Edit's reading has one and the colour names are known: a click on the dot chooses another)
+    const color = snapshotColorShown(index), led = snapshotLed(color);
+    if (led) {
+      led.title = 'Snapshot colour: ' + snapshotColorName(color) + ' (click to change)';
+      led.onclick = e => { e.stopPropagation(); openSnapColors(index); };
+      led.ondblclick = e => e.stopPropagation();
+      button.append(led);
+    }
     button.append(el('b', 'num', String(index + 1)), el('span', '', name || 'Snapshot ' + (index + 1)), pen);
     button.dataset.index = index;
     button.title = 'Snapshot ' + (index + 1) + (name ? ': ' + name : '') + ' (double-click to rename)';
@@ -2928,6 +2951,62 @@ function snapshotShown(index, name) {
   if (Date.now() > renamed.until) { toast('HX Edit did not rename snapshot ' + (renamed.index + 1) + '. Its name is as it was.'); renamed = null; return name; }
   return renamed.index === index ? renamed.name : name;
 }
+// ---- a snapshot's colour: its LED on the Floor ----------------------------------------------------------------------
+// A dot at the start of a snapshot's button shows the colour HX Edit keeps for it (state.snapshotColors: "@ledcolor",
+// 0 Auto ... 11 Off); a click opens the list of HX Edit's colours (catalog.ledColors, the names the footswitch colour
+// uses). A choice is the edit buffer's (focus_view checked_snapshot_color -> target_binding setSnapshotColor), as
+// HX Edit's own Set Snapshot Color: one undo step, the unsaved dot shows, Save keeps it. The page shows the new colour
+// until HX Edit's reading has it (or says it could not, after RENAME_WAIT_MS), as for a name.
+let recolored = null, colorsFor = null;
+const snapshotColorName = color => String((catalog && catalog.ledColors || [])[color] || '');
+function snapshotLed(color) {
+  const look = workbenchSnapshotLed(color);
+  if (!look || (catalog && catalog.ledColors || []).length !== WORKBENCH_SNAPSHOT_RGB.length) return null;
+  const led = el('i', 'snapled ' + look.kind);
+  if (look.rgb) led.style.setProperty('--led', look.rgb);
+  return led;
+}
+function snapshotColorShown(index) {
+  const colors = (state && state.snapshotColors) || [], now = colors[index];
+  if (!recolored) return now;
+  if (recolored.preset !== presetWord() || colors[recolored.index] === recolored.color) { recolored = null; return now; }
+  if (Date.now() > recolored.until) { toast('HX Edit did not change snapshot ' + (recolored.index + 1) + '’s colour. It is as it was.'); recolored = null; return now; }
+  return recolored.index === index ? recolored.color : now;
+}
+function openSnapColors(index) {
+  if (!visible || !state || !state.preset || naming || leaving) return;
+  const now = snapshotColorShown(index), button = $('snaps').querySelector('button[data-index="' + index + '"]');
+  if (!button || !snapshotLed(now)) return;
+  if (colorsFor && colorsFor.index === index) { closeSnapColors(); return; }
+  closePresets(); closeMenu();
+  const list = $('snapColors'), rows = catalog.ledColors.map((name, color) => {
+    const row = el('button', color === now ? 'cur' : '');
+    row.append(snapshotLed(color), el('span', '', name));
+    row.onclick = () => { closeSnapColors(); pickSnapColor(index, color); };
+    return row;
+  });
+  list.replaceChildren(el('h6', '', 'Snapshot ' + (index + 1) + ' colour'), ...rows, el('p', '', 'Saved with the preset. Undo takes it back.'));
+  list.style.left = Math.max(8, button.getBoundingClientRect().left - $('top').getBoundingClientRect().left) + 'px';
+  list.hidden = false; colorsFor = {index, preset: presetWord()};
+  syncTool();
+}
+function closeSnapColors() {
+  if ($('snapColors').hidden && !colorsFor) return;
+  $('snapColors').hidden = true; colorsFor = null;
+  syncTool();
+}
+function pickSnapColor(index, color) {
+  if (!state || color === snapshotColorShown(index)) return;
+  recolored = {index, color, preset: presetWord(), until: Date.now() + RENAME_WAIT_MS};
+  ask('snapColor', {index, color});
+  setTimeout(() => { if (state) drawBar(); }, RENAME_WAIT_MS + 100);
+  drawBar();
+}
+// (a click elsewhere closes the list; Esc closes it and nothing else)
+addEventListener('pointerdown', e => { if (!$('snapColors').hidden && !e.target.closest('#snapColors, #snaps .snapled')) closeSnapColors(); });
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('snapColors').hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeSnapColors(); }
+}, true);
 // ---- leaving a preset with changes that are not saved ---------------------------------------------------------------
 // "Changed" is HX Edit's own undo position (state.undoAt) against where it stood when this preset was loaded, or
 // when a Save was last asked for here (savedMark). HX Edit keeps that position through a preset load and through a
@@ -3532,7 +3611,7 @@ function send2page(why, said) {
 // dialogs or notices (the "has unsaved changes" question, Save, a confirmation, a notice to OK: ".modal", ".sticky"):
 // the docked tool's window would cover it (a window cannot go under the page), so it steps aside until it closes (U5,
 // V2: live 2026-11-25 the unsaved question opened under docked TONE3000 and could not be answered).
-const topMenuOpen = () => !$('presetList').hidden || !$('menu').hidden || !!document.querySelector('body > .modal, body > .sticky');
+const topMenuOpen = () => !$('presetList').hidden || !$('menu').hidden || !$('snapColors').hidden || !!document.querySelector('body > .modal, body > .sticky');
 new MutationObserver(() => { if (toolShown && !toolPopped) syncTool(); }).observe(document.body, {childList: true});
 function frameRect() {
   const body = view.full ? $('vbody').querySelector('.t3web') || $('vbody') : $('toolBody'), r = body.getBoundingClientRect(), k = window.devicePixelRatio || 1;

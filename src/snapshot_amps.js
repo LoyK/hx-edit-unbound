@@ -64,8 +64,10 @@ function snapAmpRead(assign, block, count, now) {
 // type plays it: amp_send.js ampFloorOnly (the same rule as the launcher's capture check)
 const snapFloorOnly = (slots, num, variant) => typeof ampFloorOnly === 'function' ? ampFloorOnly(slots, num, SNAP_VERSION_BLOCK[variant]) : null;
 const snapListed = (slots, num) => !!(slots && slots.state === 'read' && (slots.slots || []).some(x => x && x.idx === num && (x.state || 'ok') === 'ok'));
-// Who is at a number for this block's version: {num, id, name, icon, row, amp, state, floorOnly}. slots: the Floor's
-// own list (lib.storeSlots), for an amp only the Floor knows
+// Who is at a number for this block's version: {num, id, name, icon, row, amp, state, floorOnly, other}. slots: the
+// Floor's own list (lib.storeSlots), for an amp only the Floor knows. An amp can be at two numbers (its old IR-slot copy
+// at one, its versions in the store at another) while the library has one state for it: state 'other' is a version that
+// is on the Floor, but not at this number; other: the number that has it (null: not known).
 function snapAt(amps, rows, num, variant, slots) {
   if (num === null || num === undefined) return {num: null, id: null, name: 'Not read yet', state: 'unread'};
   const spot = amps && amps.numbers ? amps.numbers[String(num)] : null;
@@ -77,14 +79,20 @@ function snapAt(amps, rows, num, variant, slots) {
   }
   if (!row) return {num, id: spot.id || null, name: spot.name || 'Not in your library', state: 'unknown', row: null};
   const amp = amps.rows && amps.rows[row.id] ? amps.rows[row.id] : {versions: {}};
-  const state = ((amp.versions || {})[variant] || {}).state || 'no';
-  return {num, id: row.id, name: row.name, icon: row.icon || '', row, amp, state};
+  const state = ((amp.versions || {})[variant] || {}).state || 'no', at = {num, id: row.id, name: row.name, icon: row.icon || '', row, amp, state};
+  const table = typeof ampRuleTable === 'function' ? ampRuleTable(amps.held) : null;
+  if ((state === 'floor' || state === 'old') && table && ampRuleLacks(table, num, variant)) {
+    at.state = 'other';
+    at.other = ampRuleMayUse(table, amp.num, variant) ? amp.num : null;
+  }
+  return at;
 }
 // A version's state at a number, in a few plain words: {words, cls: ok | warn | bad | dim}
 function snapStateWords(state, variant, num, floorOnly) {
   const v = SNAP_V[variant] || variant;
   if (floorOnly) return state === 'floor' ? {words: 'On Floor, not in library', cls: 'ok'} : {words: 'No ' + v + ' (not in your library)', cls: 'bad'};
   if (state === 'floor' || state === 'old') return {words: v + ' on the Floor', cls: 'ok'};
+  if (state === 'other') return {words: 'No ' + v + ' at No. ' + num, cls: 'warn'};
   if (state === 'pc' || state === 'bad') return {words: v + ' not sent yet', cls: 'warn'};
   if (state === 'going') return {words: v + ' on its way', cls: 'warn'};
   if (state === 'damaged' || state === 'damagedx') return {words: v + ' damaged', cls: 'bad'};
@@ -176,6 +184,7 @@ function snapVersionCheck(read, amps, rows, variant, slots) {
   const lines = snapAmpsUsed(read, amps, rows, variant, slots).map(a => {
     const s = a.at.state, line = {num: a.num, id: a.id, name: a.name, row: a.at.row || null, state: s, act: 'none', words: '', snapshots: a.snapshots};
     if (s === 'floor' || s === 'old') { line.act = 'ok'; line.words = 'on the Floor'; }
+    else if (s === 'other' && a.at.other) { line.other = a.at.other; line.words = SNAP_V[variant] + ' is No. ' + a.at.other; }
     else if (['pc', 'bad', 'damaged'].includes(s)) { line.act = 'send'; line.words = 'Send'; }
     else if (s === 'make') { line.act = 'make'; line.words = 'Make (' + (SNAP_MAKE[variant] || 'a few min') + ')'; }
     else if (s === 'going') { line.act = 'going'; line.words = 'Sending…'; }
@@ -1018,6 +1027,8 @@ function snapCheckBox(block, st) {
     const said = el('p', 'warn sa-rule', rule.check.text + (rule.check.unread ? '' : '.'));
     said.setAttribute('role', 'status');
     box.append(said);
+    // (the amp's version is at another number: what to do about it)
+    if (check.lines.some(l => l.other)) box.append(el('p', '', 'First give the snapshots the ' + (check.lines.filter(l => l.other).length === 1 ? 'number' : 'numbers') + ' above, with Change amp.'));
     if (rule.plan && !snapForgets()) {
       const at = snapAt(st.amps, st.rows, rule.amp, c.to, st.slots), who = at.name || 'No. ' + rule.amp;
       const put = el('button', 'btn sm pri', 'Put ' + who + ' on ' + ampRuleSnapshotsText(rule.check.blocking, c.to).replace(/ ha(s|ve) no .*$/, '') + ' and switch');

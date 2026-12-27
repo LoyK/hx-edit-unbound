@@ -75,7 +75,7 @@ function snapAt(amps, rows, num, variant, slots) {
   const row = spot.id ? (rows || []).find(r => r && r.id === spot.id) || null : null;
   if (!row && spot.what !== 'damaged' && snapListed(slots, num)) {
     const only = snapFloorOnly(slots, num, variant), any = (slots.slots || []).find(x => x && x.idx === num);
-    return {num, id: null, name: spot.name || (any && any.name) || 'Number ' + num, state: only ? 'floor' : 'absent', row: null, floorOnly: true};
+    return {num, id: null, name: spot.name || (any && any.name) || 'Number ' + num, icon: spot.icon || '', state: only ? 'floor' : 'absent', row: null, floorOnly: true};
   }
   if (!row) return {num, id: spot.id || null, name: spot.name || 'Not in your library', state: 'unknown', row: null};
   const amp = amps.rows && amps.rows[row.id] ? amps.rows[row.id] : {versions: {}};
@@ -144,7 +144,7 @@ function snapAmpChoices(amps, rows, variant, query, slots) {
     const name = String((spot && spot.name) || slot.name || 'Number ' + slot.idx);
     if (q && !name.toLowerCase().includes(q) && String(slot.idx) !== q) continue;
     if (floor.some(x => x.num === slot.idx)) continue;
-    floor.push({id: null, name, icon: '', num: slot.idx, state: 'floor', act: 'use', words: 'No. ' + slot.idx + ' · not in library', floorOnly: true});
+    floor.push({id: null, name, icon: (spot && spot.icon) || slot.icon || '', num: slot.idx, state: 'floor', act: 'use', words: 'No. ' + slot.idx + ' · not in library', floorOnly: true});
   }
   const numOf = id => { const r = amps && amps.rows ? amps.rows[id] : null; return r && Number.isInteger(r.num) ? r.num : null; };
   for (const row of rows || []) {
@@ -841,7 +841,7 @@ function snapAmpsView(block) {
       const r = el('div', 'sa-r' + (l.same ? ' same' : '') + (l.current ? ' cur' : '')); r.setAttribute('role', 'row');
       const sn = el('span', 'sn'), dot = el('i', 'dot'), led = snapLed(l.s); if (led) dot.style.setProperty('--led', led);
       sn.append(dot, el('b', '', l.name));
-      const pic = el('span', 'pic'); if (l.at.row && typeof image === 'function' && typeof libPicture === 'function') pic.append(image(libPicture(l.at.icon, l.at.row), '', true, true));
+      const pic = el('span', 'pic'); if ((l.at.row || l.at.icon) && typeof image === 'function' && typeof libPicture === 'function') pic.append(image(libPicture(l.at.icon, l.at.row || l.at), '', true, true));
       const vs = el('span', 'vs ' + l.cls), pip = el('i'); pip.style.setProperty('--pip', SNAP_PIP[checking ? checking.to : st.variant]); vs.append(pip, el('span', '', l.words));
       const change = el('button', 'btn sm'); change.innerHTML = 'Change' + SNAP_CARET;
       change.setAttribute('aria-label', 'Change the amp in ' + l.name); change.setAttribute('aria-haspopup', 'listbox');

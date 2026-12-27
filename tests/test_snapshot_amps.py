@@ -869,6 +869,22 @@ class FloorOnlyTests(unittest.TestCase):
         got = page('', "snapVersionCheck(snapAmpRead(state.assign, b(), 8, 0), lib.amps, [], 'original', lib.storeSlots)", **floor_only())
         self.assertEqual((got['ready'], [l['act'] for l in got['lines']]), (True, ['ok', 'ok']))
 
+    def test_a_version_at_the_amps_other_number_is_not_at_this_one(self):
+        # (a Floor, 2026-12-26: the snapshots play the amps' old copies, A2 Lite only; the store has their versions elsewhere)
+        two = "lib.amps.held = {5: ['original'], 12: ['original'], 105: ['original', 'light16'], 112: ['original', 'light16']};\n" \
+              f"lib.amps.rows['{A}'].num = 105; lib.amps.rows['{B}'].num = 112;\n"
+        got = page(two + "snapCheck = {dsp: 0, id: 'block1', to: 'light16', making: {}, sent: {}};\nconst box = snapAmpsPanel(b()).check;",
+                   "{check: snapVersionCheck(snapAmpRead(state.assign, b(), 8, 1), lib.amps, lib.rows, 'light16', null), text: text(box),"
+                   " off: buttons(box, 'Switch').map(x => x.disabled)}", model='HD2_AmpNAMLite', numbers=[5, 12, 12, 5, 5, 5, 12, 5])
+        self.assertEqual([l['words'] for l in got['check']['lines']], ['Lite 16 is No. 105', 'Lite 16 is No. 112'])
+        self.assertEqual((got['check']['ready'], got['check']['doable'], got['off']), (False, False, [True]))
+        self.assertNotIn('on the Floor', got['text'])
+        self.assertIn('have no Lite 16. First give the snapshots the numbers above, with Change amp.', got['text'])
+        # (its A2 Lite, which the block plays, is at its number; and a table not read changes nothing)
+        at = "['original', 'light16'].map(v => { const a = snapAt(lib.amps, lib.rows, 5, v, null); return [a.state, snapStateWords(a.state, v, 5).words]; })"
+        self.assertEqual(page(two, at), [['floor', 'A2 Lite on the Floor'], ['other', 'No Lite 16 at No. 5']])
+        self.assertEqual(page('', at), [['floor', 'A2 Lite on the Floor'], ['floor', 'Lite 16 on the Floor']])
+
     def test_the_rule_matches_the_launchers(self):
         # (amp_send.js AMP_PLAYS is floor_store_contract.BLOCK_VARIANTS, which the launcher's capture check uses)
         from floor_store_contract import BLOCK_VARIANTS

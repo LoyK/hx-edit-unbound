@@ -10,9 +10,11 @@ Detection (view, cheap: nothing is asked of the Floor). It uses only what this l
   - each payload's store id: the library's (content_store_ids, which also reads the engine's lite-to-store.json) and the
     bytes of each slot read back this launch (FloorInventoryService.payload_wavs);
   - the store's last whole LIST (LiveStore.listing: through HX Edit, else this start's).
-  A slot counts when the LIST does not show its capture (store id and kind) at the same number. Not counted: IR slot 128
-  (the preview slot), and a payload the store cannot take (no Lite variant, or a version this firmware has no block
-  for). With no LIST known, nothing is counted (detect: 'unknown').
+  A slot counts when the LIST does not show its capture (store id and kind) at the same number. A capture this PC has no
+  store id for (another PC's, or one moved without this library's record of it) counts only while the store holds no Lite
+  capture at that number: with one there, a Lite block's Model N plays, and nothing is known to be missing.
+  Not counted: IR slot 128 (the preview slot), and a payload the store cannot take (no Lite variant, or a version this
+  firmware has no block for). With no LIST known, nothing is counted (detect: 'unknown').
 
 The page then shows "N Lite captures are still in IR slots" with Review / Not now. Not now lasts for this launch.
 
@@ -47,6 +49,7 @@ import floor_firmware
 import floor_lite_migration as mig
 import floor_lite_store as fls
 
+PLAYS_LITE = ('original', 'light16', 'light14')
 LAST_SLOT = 127                         # the permanent User IR slots: 128 is the editor's preview slot (never counted)
 COMMANDS = ('review', 'notNow', 'move', 'close', 'check', 'stop')
 STOPPED = 'stopped (Stop). Review again to send the rest'
@@ -95,7 +98,8 @@ def detect(inventory, content_ids, listed, takes=None):
     """The IR slots whose Lite capture the store does not hold at the same number. inventory: {slot: content id} (the
     ledger); content_ids: {content id: (store id, variant or None)}; listed: the store's LIST ([StoreEntry]) or None;
     takes(variant): whether this Floor's store takes that variant (None: every one). Returns {'state': 'unknown' (no
-    LIST) | 'clear' | 'pending', 'slots': [...]}. A slot whose store id is not known counts: it is not known to be there."""
+    LIST) | 'clear' | 'pending', 'slots': [...]}. A slot whose store id is not known counts unless the store holds a Lite
+    capture at its number (module text)."""
     if listed is None:
         return {'state': 'unknown', 'slots': []}
     pending = []
@@ -109,6 +113,9 @@ def detect(inventory, content_ids, listed, takes=None):
                 continue                                # (no capture the store takes: nothing to move)
             if fls.holds(listed, slot, cid, variant):
                 continue
+        elif any(getattr(e, 'idx', None) == slot and getattr(e, 'state', 'ok') == 'ok'
+                 and getattr(e, 'variant', None) in PLAYS_LITE for e in listed):
+            continue                                    # (not known here, but a Lite plays at that number)
         pending.append(slot)
     return {'state': 'pending' if pending else 'clear', 'slots': pending}
 

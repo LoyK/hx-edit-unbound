@@ -217,7 +217,11 @@ class DetectionTests(UiBase):
     def test_without_a_store_id_a_slot_counts_and_with_one_it_is_matched(self):
         self.wavs.clear()                                     # (no export bytes, nothing in the library: no store ids)
         found = self.job().view()
-        self.assertEqual(found['pending'], [3, 4, 5, 7, 9, 12])   # (not known to be in the store: counted)
+        # (not known to be in the store: counted, but not 7, where the store holds a Lite: nothing is known to be missing)
+        self.assertEqual(found['pending'], [3, 4, 5, 9, 12])
+        self.assertEqual(ui.detect({7: 'd' * 64}, {}, self.session.listed)['slots'], [])
+        self.floor.put(8, b'\x08' * 16, kind=1, layers=None, data=b'full')      # (a Full there plays on no Lite block: counted)
+        self.assertEqual(ui.detect({8: 'd' * 64}, {}, self.client.list().data)['slots'], [8])
         self.assertNotIn(7, ui.detect({7: content(self.slots[7][1])},
                                       {content(self.slots[7][1]): (fls.lite_cid(self.slots[7][1]), 'original')},
                                       self.session.listed)['slots'])

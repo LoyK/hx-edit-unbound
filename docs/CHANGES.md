@@ -1,8 +1,8 @@
 # What's new
 
-## Not released yet: v0.11.0, for the one firmware with everything in it
+## December 28: v0.11.0, one firmware with everything in it
 
-This goes with the next HX Unbound Floor firmware: one build, with its options as settings on the Floor. The Floor side is work by headnoodle, savedadodo and Suddl3; in the editor, headnoodle made the Unbound settings page (#88) and the slot memory fix (#90), and tmuka the multi-select (#77) and the two Workbench additions (#89). Thank you all.
+This goes with the new HX Unbound Floor firmware: one build, with its options as settings on the Floor. The Floor side is work by headnoodle, savedadodo and Suddl3; in the editor, headnoodle made the Unbound settings page (#88) and the slot memory fix (#90), and tmuka the multi-select (#77) and the two Workbench additions (#89). Thank you all.
 
 - **The Floor's settings in HX Edit**: **Settings** in the Workbench's left bar shows the Floor's Global Settings in the Floor's own words, with a dot on what is not at its default (#76, #80). The safer ones can be changed there, one at a time, and each is read back from the Floor before the page says it is done (#79, #93). Output levels, MIDI, pedal polarity and phantom power can only be looked at. `"floorSettingsChange": false` in settings.json turns changing off.
 - **The Unbound settings too**: with the new firmware the page takes the Unbound settings from the Floor's own list, and can back them up to a file and restore them (#88, headnoodle). The new Powercab page, where an EXP pedal sets the volume of the Powercabs on L6 Link (headnoodle), is there as well.

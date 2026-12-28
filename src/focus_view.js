@@ -831,6 +831,7 @@ function installFocusView(options, parts) {
   // {key, from, to, n}; savedSeen: tone_view's savedAt as last read)
   let lookSeenAt = null;      // the undo position at the last reading while a look mark stood (focusLookCrossed)
   let lookMarksUsed = false, lookSaved = null, lookUnmarked = null, lookCount = 0, savedSeen = null;
+  let loads = 0;              // HX Edit's own load events seen (state.loads)
   let presetSaved = null;     // HX Edit's last save of the loaded preset, any save: {key, at: its undo position, n} (state.saved)
   function lookFollow(event, seen) {
     // (to the launcher, follow_look: the draft parked, back, or dropped; seen: what followMove saw, for the trace)
@@ -1858,6 +1859,7 @@ function installFocusView(options, parts) {
         }
       }
       state.saved = presetSaved;
+      state.loads = loads;                                  // (the metronome tile: HX Edit has loaded, also the same preset again)
       // (HX Edit's own changed state, null when it cannot be read; after it, the metronome's unsaved values)
       try { state.changed = targetBinding.isChanged(editor); } catch (_) { state.changed = null; }
       metronomeMarkFollow(state);
@@ -2025,6 +2027,7 @@ function installFocusView(options, parts) {
         if (/^EditBuffer_(?:DevicePresetChanged|TargetDeviceChanged|PresetContentsWillChange)$/.test(name)) engineMemory = null;
         if (name === 'EditBuffer_DevicePresetChanged' || name === 'EditBuffer_TargetDeviceChanged') {
           pickKey = null;                                   // a preset loaded, the same one too
+          loads++;
           if (gridJob) gridJob.moved = name;                // a grid change under way is given up (gridStep)
           if (snapJob) snapJob.moved = name;                // a snapshot job too (snapJobStep)
         }

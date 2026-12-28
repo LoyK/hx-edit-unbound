@@ -1000,6 +1000,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 view = view or focus                     # the pane that asked (Focus Mode or the Workbench)
                 try:
                     import nam_level
+                    if metronome is not None:
+                        metronome.asked(number)          # (no metronome change until HX Edit is there too)
                     nam_level.load_preset(number)
                 except Exception as error:               # no MIDI port, or it is busy: said in the pane
                     trace({'type': 'focusView', 'event': 'preset-load-failed', 'number': number, 'error': str(error)})

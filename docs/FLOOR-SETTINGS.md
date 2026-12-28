@@ -213,9 +213,14 @@ that comes after a footswitch has changed the preset cannot land in the new one.
   controls are open. With them closed nothing is asked in between. The focus reads the global beats and accent again too.
 - A change is read, written once and read again. A value that changed on the Floor meanwhile is shown and nothing is
   written. A drag sends its end only. Reading and changing presets never write. An answer, or a change still waiting,
-  that belongs to the preset before is dropped. So is one whose reading has another load count, also before HX Edit has
-  noticed the new preset, and the new preset's values are shown; it is never written with the new count. After a refused
+  that belongs to the preset before is dropped. So is one whose reading has another load count; it is never written with
+  the new count. After a refused
   write the count is read again: the same one means a Floor that was loading, and the write is tried again.
+- HX Edit can follow a preset change late (4.6 s was seen). While it still names the preset before, the tile shows
+  "Reading…" and takes no change. That is known from the load count against the loads HX Edit has told of, and from the
+  number when a page of ours asked for the preset. HX Edit raises the count too when it sends a whole preset (some chain
+  edits and Undos); then the tile reads for up to 8 s and goes on.
+- A second word from HX Edit about the same preset reads the values again, and the ones shown stay meanwhile.
 - The controls belong to the preset they were drawn for and are made again for another: a knob held while the preset
   changes sends nothing.
 
@@ -251,8 +256,10 @@ own edit buffer, which holds the values.
 4. Change Beats and a look in one preset, in both orders; undo and save each.
 5. Change presets quickly with the controls open, from HX Edit and with footswitches, also while a knob is held:
    no preset gets marked or changed by itself.
-6. Change Beats on the Floor with the controls open: the tile follows within 5 s.
-7. Turn Per Preset off and on: the tile, the controls and the settings page agree.
+6. Change presets with a footswitch and watch the tile until HX Edit follows: "Reading…" under the old name, then the
+   new values, with no second "Reading…".
+7. Change Beats on the Floor with the controls open: the tile follows within 5 s.
+8. Turn Per Preset off and on: the tile, the controls and the settings page agree.
 
 ## Parts
 

@@ -9,7 +9,8 @@ of the reading the player saw, and the Floor refuses any other (-3): no write re
 Changes.values. A write changes the edit buffer only; the Floor keeps it when the preset is saved.
 
 Every read and every write belongs to the preset it was asked for: `epoch` goes up with each preset HX Edit loads, and with
-each reading that has another load count (a footswitch, before HX Edit has noticed). An answer or a change of an earlier one is dropped. Nothing is written but on the player's own change. -3 while a preset
+each reading that has another load count (a footswitch, before HX Edit has noticed). An answer or a change of an earlier one is dropped.
+While HX Edit still names a preset the Floor has left (_behind), no values are shown and no change is taken. Nothing is written but on the player's own change. -3 while a preset
 loads means "ask again", never a failure. The launcher's one-Floor-job lock is held for each exchange; Changes' own
 serial lock is not, so a slow read never makes a click on the settings page fail."""
 import threading
@@ -30,6 +31,8 @@ AGAIN = .5                          # ... and between tries while the Floor or t
 TRIES = 20                          # tries at that pace, then at the slow one
 SLOW = 5.0                          # while the controls are open: a change made on the Floor itself shows
 FOCUS_GAP = 1.0                     # the page's focus asks at most this often
+FOLLOW = 8.0                        # HX Edit follows a preset change on the Floor within this (4.6 s was seen)
+EVENT_LAG = 1.0                     # its load event, or its undo position, can come this long before its preset's name
 WRITE_WAIT = 5.0                    # how long a change waits for a Floor that is loading or busy
 
 
@@ -81,6 +84,15 @@ class Metronome:
         self.undo = (None, None)        # HX Edit's undo position and whether it can undo, at the last reading
         self.sent = None
         self.closed = False
+        # Whether HX Edit names the preset the Floor has (_behind): the load count of the last reading that was shown, and since
+        # then the presets HX Edit has gone to, whether it loaded the same one again, and whether its undo position moved
+        self.known, self.keys, self.reloaded, self.moved = None, 0, False, False
+        self.stood = None               # HX Edit's undo position at that reading
+        self.loads = None               # HX Edit's load events as last told (focus_view.js state.loads)
+        self.behind = None              # since when HX Edit has been behind the Floor
+        self.goal = None                # a preset our pages asked the Floor for: (number, when), until HX Edit is there
+        self.reached = False            # HX Edit has gone there since
+        self.asks = 0                   # how many they asked for since that reading (HX Edit can skip those in between)
 
     # ---- what the launcher tells it
 
@@ -94,30 +106,88 @@ class Metronome:
             self.preset(payload.get('key') or payload.get('to'), again=True)
         elif kind == 'focusState' and isinstance(payload.get('state'), dict):
             state = payload['state']
-            preset = state.get('preset')
+            preset, epoch = state.get('preset'), self.epoch
             if isinstance(preset, dict) and isinstance(preset.get('setlist'), int) and isinstance(preset.get('number'), int):
                 self.preset(f"{preset['setlist']}:{preset['number']}")
             before, self.undo = self.undo, (state.get('undoAt'), state.get('undo'))
+            with self.wake:
+                if self.undo[0] != self.stood and (self.behind is None or self.clock() - self.behind <= EVENT_LAG):
+                    self.moved = True
+                loads, self.loads = self.loads, state.get('loads')
+                if isinstance(loads, int) and isinstance(self.loads, int) and loads != self.loads and epoch == self.epoch:
+                    self._reload()
             back = isinstance(before[0], int) and isinstance(self.undo[0], int) and self.undo[0] < before[0]
             if back or (before[1] is True and self.undo[1] is False):
                 self.ask_again(AFTER_LOAD)
 
+    def asked(self, number):
+        """A page of ours asks the Floor for this preset (its number in the loaded setlist)."""
+        with self.wake:
+            self.goal, self.reached, self.asks = (number, self.clock()), False, self.asks + 1
+
     def preset(self, key, again=False):
+        """HX Edit has the preset `key`. again: it says so once more (it can come 2 s after the first word): the values are
+        read again, and the ones shown stay meanwhile."""
         if not isinstance(key, str):
             return
         with self.wake:
-            if key == self.key and not (again and self.raw is not None):
+            if key == self.key:
+                if again and self.raw is not None:
+                    self._due(AFTER_LOAD)
                 return
             self.key, self.epoch = key, self.epoch + 1
+            self.keys += 1
+            if self.reached:
+                self.goal, self.reached = None, False                  # (it was there, and has gone on)
+            self.reached = self._there()
+            self._followed()
             self.raw, self.count, self.want, self.busy, self.said, self.unsure = None, None, None, False, None, None
             self._due(AFTER_LOAD)
         self.show()
 
+    def _reload(self):
+        """(with the lock) A load event of HX Edit's, the preset's name as it was: the same preset again, or the name comes next."""
+        self.reloaded = True
+        self._followed()
+        self._due(EVENT_LAG)
+
+    def _there(self):
+        return self.goal is not None and (self.key or '').split(':')[-1] == str(self.goal[0])
+
+    def _followed(self):
+        self.behind = None
+        if self.goal is not None and not self._there() and self.clock() - self.goal[1] > FOLLOW:
+            self.goal = None                        # (a load of its own, long after ours)
+
+    def _behind(self, count):
+        """(with the lock) Whether HX Edit still names another preset than the one these values are of. The Floor's load count
+        goes up by one with each preset it loads, and with each whole preset HX Edit sends it (some chain edits and Undos:
+        the undo position moves then, and the preset stays)."""
+        rose = 0 if self.known is None else (count - self.known) % 256
+        there = self._there()
+        elsewhere = self.goal is not None and not there and rose > 0
+        told = max(self.keys, 1 if self.reloaded else 0, self.asks if there else 0)
+        if not elsewhere and (rose <= told or (told and self.moved)):
+            return False
+        now = self.clock()
+        if self.behind is None:
+            self.behind = now
+            self.trace({'event': 'hx-edit-behind', 'rose': rose, 'told': told})
+        if elsewhere or now - self.behind < FOLLOW:
+            return True
+        return not told and not self.moved          # (nothing but a preset change explains it: until HX Edit has loaded one)
+
+    def _settled(self, count):
+        self.known, self.keys, self.reloaded, self.moved, self.behind = count, 0, False, False, None
+        self.stood, self.asks = self.undo[0], 0
+        if self._there():
+            self.goal, self.reached = None, False
+
     def _another(self, got):
-        """(with the lock) A reading with another load count: the Floor has taken another preset, or this one anew, and HX Edit
-        may not have said so yet. Its values are shown; whatever was asked for the preset before is dropped."""
+        """(with the lock) A reading with another load count: the Floor has taken another preset, or this one anew. Whatever was
+        asked for the preset before is dropped, and nothing is shown until a reading says what is there (_read, _behind)."""
         self.epoch += 1
-        (self.raw, self.count), self.want, self.busy, self.said, self.unsure = got, None, False, None, None
+        self.raw, self.count, self.want, self.busy, self.said, self.unsure = None, got[1], None, False, None, None
         self._due(AFTER_LOAD)                       # (read once more: the count goes up before the values are taken)
         self.trace({'event': 'another-preset'})
 
@@ -126,6 +196,8 @@ class Metronome:
         controls start closed."""
         with self.wake:
             came = bool(shown) and shown != self.shown
+            if came and not self.shown:
+                self.known = None                   # (nothing was followed meanwhile)
             if shown != self.shown:
                 self.open = False
             self.shown = shown
@@ -255,8 +327,13 @@ class Metronome:
                     self.globals_due = False
             if why is None and self.count is not None and got[1] != self.count:
                 self._another(got)
+            elif why is None and self._behind(got[1]):
+                self.raw, self.count = None, got[1]
+                left = self.behind + FOLLOW - self.clock()
+                self.due = self.clock() + left if left > 0 else self.clock() + SLOW if self.open else None
             elif why is None:
                 self.raw, self.count = got
+                self._settled(self.count)
                 self.due = self.clock() + SLOW if self.open else None
                 if self.unsure is not None:
                     if self.unsure == (epoch, self.raw):

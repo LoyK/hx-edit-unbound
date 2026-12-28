@@ -437,7 +437,9 @@ class LoadCountTests(unittest.TestCase):
             epoch = world.metro.epoch
             self.at(world, 25, lambda: world.floor.load(9))
             world.ask(5)
-            view = world.later(6)
+            self.assertEqual(world.later(4)['state'], 'reading')                  # (HX Edit is still on the preset before)
+            world.load('0:6')
+            view = world.later()
             self.assertEqual((world.floor.values[238], world.floor.words(), world.marks), (9, [count << 8 | 5], []))
             self.assertEqual((view['own'], view['busy'], view['said'], view['state']), (fm.values(9), False, None, 'read'))
             self.assertGreater(view['epoch'], epoch)
@@ -461,7 +463,7 @@ class LoadCountTests(unittest.TestCase):
         self.at(world, 25, lambda: self.at(world, 24, lambda: world.floor.load(5)))
         world.ask(5)
         view = world.later()
-        self.assertEqual((world.floor.words(), world.marks, view['own'], view['said']), ([5], [], fm.values(5), None))
+        self.assertEqual((world.floor.words(), world.marks, view['state'], view['said']), ([5], [], 'reading', None))
 
     def test_a_lost_answer_is_not_settled_by_another_preset(self):
         world = self.ready(12)
@@ -485,6 +487,8 @@ class LoadCountTests(unittest.TestCase):
         world.later(6)
         self.assertEqual((world.floor.values[238], world.floor.words(), world.marks), (9, [5], []))
         # a change made on what the new preset shows goes, with its count
+        world.load('0:6')
+        world.later()
         self.assertTrue(world.ask(8))
         world.later()
         self.assertEqual((world.floor.values[238], world.floor.words()[1:]), (8, [1 << 8 | 8]))
@@ -493,8 +497,9 @@ class LoadCountTests(unittest.TestCase):
         world = self.ready(12)
         epoch = world.metro.epoch
         world.floor.load(3)
-        self.assertEqual(world.later(6)['own'], fm.values(3))
+        self.assertEqual((world.later(6)['state'], world.metro.view()['own']), ('reading', None))
         self.assertFalse(world.metro.ask({'epoch': epoch, 'to': 5}))
+        self.assertFalse(world.ask(5))
         world.load('0:6')                                                       # (then HX Edit notices)
         self.assertEqual((world.later()['own'], world.floor.words()), (fm.values(3), []))
 
@@ -512,6 +517,136 @@ class LoadCountTests(unittest.TestCase):
         world.load('0:6')
         self.assertFalse(world.metro.view()['busy'])
         self.assertEqual((world.later()['own'], world.floor.words()), (fm.values(9), []))
+
+
+class FollowTests(unittest.TestCase):
+    """HX Edit behind the Floor: never the new preset's values, nor a change of them, under the old preset's name."""
+
+    def ready(self, number=12):
+        world = World(Floor(number))
+        world.at, world.loads = 3, 0
+        world.metro.look({'do': 'open'})
+        self.state(world)
+        world.later()
+        return world
+
+    def state(self, world, key='0:5', at=None, loads=None):
+        world.at, world.loads = world.at if at is None else at, world.loads if loads is None else loads
+        setlist, number = map(int, key.split(':'))
+        world.metro.note({'type': 'focusState', 'state': {'preset': {'setlist': setlist, 'number': number}, 'undoAt': world.at,
+                                                          'undo': True, 'loads': world.loads}})
+
+    def locked(self, world, seconds):
+        for _ in range(int(seconds * 2)):
+            view = world.later(.5)
+            self.assertEqual((view['state'], view['own'], world.ask(5)), ('reading', None, False))
+
+    def test_a_footswitch_is_waited_for_until_hx_edit_follows(self):
+        for moved in (False, True):                                  # (True: a knob turned before the footswitch)
+            world = self.ready()
+            if moved:
+                self.state(world, at=4)
+            world.floor.load(9)
+            world.metro.ask_again()
+            self.locked(world, 4.6)
+            self.state(world, '0:6', loads=1)
+            self.assertEqual(world.later()['own'], fm.values(9))
+            self.assertTrue(world.ask(5))
+            world.later()
+            self.assertEqual((world.floor.words(), world.marks), ([1 << 8 | 5], ['0:6']))
+
+    def test_hx_edit_that_never_follows_stays_locked(self):
+        world = self.ready()
+        world.floor.load(9)
+        world.metro.ask_again()
+        self.locked(world, 40)
+        self.state(world, at=4)                                       # (an edit in HX Edit now explains nothing)
+        self.locked(world, 20)
+
+    def test_the_same_preset_loaded_again_on_the_floor(self):
+        world = self.ready()
+        world.floor.load(12)
+        self.state(world, loads=1)
+        self.assertEqual(world.later(3)['own'], fm.values(12))
+        self.assertTrue(world.ask(5))
+
+    def test_a_whole_preset_hx_edit_sent_is_no_other_preset(self):
+        world = self.ready()
+        self.state(world, at=4)
+        world.floor.load(12)
+        world.metro.ask_again()
+        self.assertEqual(world.later(12)['own'], fm.values(12))
+        # ... and one not read before the next preset holds nothing up
+        world = self.ready()
+        world.floor.load(12)
+        self.state(world, at=4)
+        world.floor.load(9)
+        self.state(world, '0:6', loads=1)
+        self.assertEqual(world.later()['own'], fm.values(9))
+
+    def test_two_presets_on_while_hx_edit_is_at_the_first(self):
+        world = self.ready()
+        world.floor.load(3)
+        world.floor.load(9)
+        self.state(world, '0:6', loads=1)
+        self.locked(world, 4)
+        self.state(world, '0:7', loads=2)
+        self.assertEqual(world.later()['own'], fm.values(9))
+        # HX Edit that went straight to the last one is waited for once, not for ever
+        world.floor.load(3)
+        world.floor.load(6)
+        self.state(world, '0:9', loads=3)
+        self.assertEqual(world.later(10)['own'], fm.values(6))
+
+    def test_quick_arrows_that_leave_hx_edit_on_another_preset(self):
+        # (live 2026-12-28: HX Edit stayed on 055, the Floor on 054)
+        world = self.ready()
+        for number in (6, 7, 6, 5):
+            world.metro.asked(number)
+            world.floor.load(9)
+        self.state(world, '0:6', loads=1)
+        self.locked(world, 40)
+        self.state(world, '0:5', loads=2)
+        self.assertEqual(world.later()['own'], fm.values(9))
+
+    def test_a_footswitch_after_the_arrows_is_still_waited_for(self):
+        world = self.ready()
+        world.metro.asked(6)
+        world.floor.load(3)
+        world.floor.load(9)
+        self.state(world, '0:6', loads=1)
+        self.locked(world, 4.6)
+        self.state(world, '0:7', loads=2)
+        self.assertEqual(world.later(10)['own'], fm.values(9))
+
+    def test_a_preset_the_floor_did_not_take_locks_nothing(self):
+        world = self.ready()
+        world.metro.asked(6)
+        world.metro.ask_again()
+        self.assertEqual(world.later()['own'], fm.values(12))
+        self.assertTrue(world.ask(5))
+        world.later(10)
+        world.floor.load(9)                                            # (a footswitch, long after)
+        self.state(world, '0:8', loads=1)
+        self.assertEqual(world.later()['own'], fm.values(9))
+
+    def test_a_second_word_about_the_same_preset_keeps_what_is_shown(self):
+        world = self.ready()
+        world.floor.load(9)
+        self.state(world, '0:6', loads=1)
+        world.later()
+        epoch, read = world.metro.epoch, len(world.floor.number_requests())
+        world.views.clear()
+        world.load('0:6')
+        self.assertEqual(world.later()['own'], fm.values(9))
+        self.assertEqual((world.views, world.metro.epoch), ([], epoch))
+        self.assertGreater(len(world.floor.number_requests()), read)    # (read again all the same)
+
+    def test_the_launcher_and_the_script_say_it(self):
+        source, script = text('start-hx-edit-nam.pyw'), text('focus_view.js')
+        self.assertLess(source.index('metronome.asked(number)'), source.index('nam_level.load_preset(number)'))
+        self.assertIn('state.loads = loads;', script)
+        self.assertLess(script.index("if (name === 'EditBuffer_DevicePresetChanged'"), script.index('loads++;'))
 
 
 class ThreadTests(unittest.TestCase):

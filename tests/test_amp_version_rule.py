@@ -330,6 +330,9 @@ class PickerTests(unittest.TestCase):
                    model='HD2_AmpNAMLite14', amps={A: floor, B: floor, C: floor}, extra=HELD + "options = {}; globalThis.ampsOn = () => true;")
         self.assertEqual([t.split(',')[0] for t in got['tiles']], ['Number 5', 'Number 12'])
         self.assertIn('Only amps with a Lite 14 on the Floor are listed (1 amp has none).', got['head'])
+        got = page(body, "{head: text(cards.children[0])}", model='HD2_AmpNAMLite', amps={A: floor, B: floor, C: floor},
+                   extra=HELD + "lib.amps.held['23'] = ['light16']; options = {}; globalThis.ampsOn = () => true;")
+        self.assertIn('Only amps with an A2 Lite on the Floor are listed (1 amp has none).', got['head'])
 
 
 @unittest.skipUnless(NODE, 'node is needed to run the page')

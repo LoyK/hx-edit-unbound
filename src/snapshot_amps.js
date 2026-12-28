@@ -859,7 +859,7 @@ function snapAmpsView(block) {
   if (said) box.append(said);
   const wrap = el('div'); wrap.style.cssText = 'display:grid;gap:8px;min-width:0';
   wrap.append(box);
-  if (st.read.on) wrap.append(el('p', 'sa-note', checking ? 'Each amp needs a ' + SNAP_V[checking.to] + ' on the Floor before the block can switch. Nothing changes until you press Switch.'
+  if (st.read.on) wrap.append(el('p', 'sa-note', checking ? 'Each amp needs ' + (checking.to === 'original' ? 'an ' : 'a ') + SNAP_V[checking.to] + ' on the Floor before the block can switch. Nothing changes until you press Switch.'
                                                           : snapForgets() ? SNAP_FORGETS + '. After a Change, save the preset before you go to another snapshot, or set Snapshot Edits to Recall in Settings.'
                                                           : 'Change switches to that snapshot so you hear the amp. Every amp plays as ' + SNAP_V[st.variant] + ', this block’s version.'));
   return wrap;

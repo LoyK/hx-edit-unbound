@@ -988,8 +988,8 @@ function ampPickerCards(block, cards, query, seg) {
     t.onclick = () => ampPickNumber(block, x.n, x.row);
     g.append(t);
   }
-  const head = el('p', 'agp', (items.length ? 'Pick an amp by name. The block keeps its type and plays that amp’s ' + AMP_NAMES[want] + '.' : q ? 'No amp here matches.' : hidden ? 'No amp on the Floor has a ' + AMP_NAMES[want] + ' yet.' : 'No amp has a number yet. Send one from the NAM library.') +
-    (hidden ? ' Only amps with a ' + AMP_NAMES[want] + ' on the Floor are listed (' + hidden + (hidden === 1 ? ' amp has' : ' amps have') + ' none).' : ''));
+  const head = el('p', 'agp', (items.length ? 'Pick an amp by name. The block keeps its type and plays that amp’s ' + AMP_NAMES[want] + '.' : q ? 'No amp here matches.' : hidden ? 'No amp on the Floor has ' + (want === 'original' ? 'an ' : 'a ') + AMP_NAMES[want] + ' yet.' : 'No amp has a number yet. Send one from the NAM library.') +
+    (hidden ? ' Only amps with ' + (want === 'original' ? 'an ' : 'a ') + AMP_NAMES[want] + ' on the Floor are listed (' + hidden + (hidden === 1 ? ' amp has' : ' amps have') + ' none).' : ''));
   cards.replaceChildren(head, g);
 }
 function ampPickNumber(block, n, row) {

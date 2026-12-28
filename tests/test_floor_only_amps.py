@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1] / 'src'
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT))
 
+import capture_icons                                                # noqa: E402
 import floor_amps                                                   # noqa: E402
 import floor_capture_store as fcs                                   # noqa: E402
 from test_amp_damaged import Base, store                            # noqa: E402
@@ -35,7 +36,8 @@ class NamesTests(Base):
         self.assertTrue(listed[FAR])
         self.assertEqual(self.names(), {FAR: listed[FAR]})
         view = floor_amps.amps_view(self.library, FIRMWARE, self.summary, self.client_.list().data, names=self.names())
-        self.assertEqual(view['numbers']['101'], {'id': None, 'name': listed[FAR], 'what': 'unknown'})
+        self.assertEqual(view['numbers']['101'], {'id': None, 'name': listed[FAR], 'what': 'unknown',
+                         'icon': capture_icons.pick(listed[FAR]), 'gear': capture_icons.gear_of(listed[FAR]) or ''})
         self.assertEqual(view['held']['101'], ['original', 'light16', 'light14'])
 
     def test_nothing_is_asked_when_every_amp_is_known(self):
@@ -51,6 +53,14 @@ class NamesTests(Base):
         view = floor_amps.amps_view(self.library, FIRMWARE, summary, None, names={amp: 'The Floor says this', FAR: 'Far'})
         self.assertEqual(view['numbers']['5']['name'], self.library.entries()[self.a]['name'])
         self.assertEqual(view['numbers']['101']['name'], 'Far')
+        self.assertNotIn('icon', view['numbers']['5'])                           # (the library's row has its picture)
+
+    def test_its_picture_and_kind_come_from_the_floors_name(self):
+        name = 'MES DRECF RD Gain2 BAL O 872412'
+        spot = floor_amps.amps_view(self.library, FIRMWARE, self.summary, None, names={FAR: name})['numbers']['101']
+        self.assertEqual((spot['icon'], spot['gear']), ('diamond_plate_head', 'amp'))
+        unnamed = floor_amps.amps_view(self.library, FIRMWARE, self.summary, None)['numbers']['101']
+        self.assertNotIn('icon', unnamed)                                        # (no name, no guess: the plain drawing)
 
     def test_a_list_that_failed_changes_nothing(self):
         class Broken:
@@ -62,7 +72,7 @@ class NamesTests(Base):
 AMPS_VIEW = {'shown': True, 'read': True, 'rows': {'lib': {'num': 7, 'versions': {'original': {'state': 'floor'}}}},
              'numbers': {'7': {'id': 'lib', 'name': 'Mine', 'what': 'amp'},
                          '9': {'id': None, 'name': 'Old one', 'what': 'unknown'},
-                         '100': {'id': None, 'name': 'Only here', 'what': 'unknown'},
+                         '100': {'id': None, 'name': 'Only here', 'what': 'unknown', 'icon': 'diamond_plate_head', 'gear': 'amp'},
                          '101': {'id': None, 'name': 'Far amp', 'what': 'unknown'},
                          '102': {'id': None, 'name': '', 'what': 'damaged'}},
              'held': {'7': ['original'], '9': ['original'], '100': ['original'], '101': ['original', 'light16', 'light14']}}
@@ -102,6 +112,12 @@ class PageTests(unittest.TestCase):
         got = node("A.ampVersionChoices(on('HD2_AmpNAMLite', 101), {block: {model: 'HD2_AmpNAMLite', slot: 101, dsp: 0, id: 'block0'}, blocks: []})"
                    ".segments.map(s => [s.v, s.current, s.can])")
         self.assertEqual(got, [['original', True, False], ['light16', False, True], ['light14', False, True], ['full', False, False]])
+
+    def test_the_block_has_the_picture_picked_from_its_name(self):
+        look = "(({icon, gear}) => [icon, gear])"
+        self.assertEqual(node(look + "(on('HD2_AmpNAMLite', 100))"), ['diamond_plate_head', 'amp'])
+        self.assertEqual(node(look + "(on('HD2_AmpNAMLite16', 100))"), ['diamond_plate_head', 'amp'])   # (no Lite 16 there)
+        self.assertEqual(node(look + "(on('HD2_AmpNAMLite', 101))"), ['', ''])   # (none sent: the plain drawing, as before)
 
     def test_a_library_amp_is_untouched(self):
         self.assertEqual(node("[on('HD2_AmpNAMLite', 7).id, on('HD2_AmpNAMLite', 7).state, on('HD2_AmpNAMLite', 7).name]"), ['lib', 'floor', 'Mine'])

@@ -26,6 +26,7 @@ Nothing here raises into a page or a launch: every step returns a StoreResult.
 
 import time
 
+import capture_icons
 import floor_capture_store
 from floor_capture_store import StoreResult
 from floor_store_contract import BLOCK_VARIANTS, VARIANTS, VERSION_ORDER, VERSION_PLACES
@@ -687,6 +688,11 @@ def amps_view(library, firmware, summary=None, listed=None, *, problem=None, kep
             spot.update(id=owner, name=floor_name(owner, amp), what='amp' if owner else 'unknown')
         if amp and mask & 1 and file_owner.get(number) not in (None, owner):
             numbers[number]['two'] = True           # (file n holds another amp's v0.10.0 capture: two amps at one number)
+    # (an amp no library capture here holds: its picture and kind from its name, as the store's list gives them:
+    # workbench.store_slots_view)
+    for spot in numbers.values():
+        if spot['what'] == 'unknown' and spot['name']:
+            spot.update(icon=capture_icons.pick(spot['name']), gear=capture_icons.gear_of(spot['name']) or '')
     rows = {}
     for identity, entry in entries.items():
         record = entry.get('floorAmp') if isinstance(entry.get('floorAmp'), dict) else None

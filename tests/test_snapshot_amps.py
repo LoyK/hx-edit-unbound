@@ -960,9 +960,9 @@ class SnapshotEditsDiscardTests(unittest.TestCase):
 
 
 class TileKindTests(unittest.TestCase):
-    """The block tile's kind: from the capture's gear, which only the library knows; plain "NAM" when it is not known,
+    """The block tile's kind: from the capture's gear (the library's, or read from the name of an amp only the Floor knows); plain "NAM" when it is not known,
     never "NAM Other" for an amp only the Floor's list knows."""
 
     def test_unknown_gear_reads_nam(self):
         self.assertIn("if (taken) return 'gear' in taken ? (taken.gear ? namKind(taken) : 'NAM') : model(block).name;", PAGE)
-        self.assertIn("gear: '', row: null,\n            amp: ampFloorOnlyRow(only, variant, held), state: 'floor', missing: false, floorOnly: true};", AMP)
+        self.assertIn("gear: spot.gear || '', row: null,\n            amp: ampFloorOnlyRow(only, variant, held), state: 'floor', missing: false, floorOnly: true};", AMP)

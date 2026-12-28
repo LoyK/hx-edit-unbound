@@ -113,7 +113,8 @@ function ampNothingWords(n, still, touched) {
 // The title of a block that plays nothing of its amp
 // (what the block plays then, silence or dry signal, is not settled with the Floor side: the words do not say)
 const ampSilentWords = (state, name) => state === 'damaged' || state === 'damagedx' ? name + ' is damaged on the Floor' : 'No ' + name + ' on the Floor';
-// A NAM block on a version Floor: {num, variant, id, name, icon, gear, state, words} or null
+// A NAM block on a version Floor: {num, variant, id, name, icon, gear, state, words} or null (an amp this library does
+// not know: the icon and gear floor_amps.amps_view picked from its name)
 // The versions a block of this type plays from the Floor's own list (file n), as the launcher's capture check takes them
 // (floor_store_contract.BLOCK_VARIANTS): an A2 Lite block plays a number whose file holds an A2 Lite, a Lite 16 or a Lite 14
 const AMP_PLAYS = {HD2_AmpNAMLite: ['original', 'light16', 'light14'], HD2_AmpNAMLite16: ['light16', 'light14'], HD2_AmpNAMLite14: ['light14'],
@@ -163,12 +164,12 @@ function ampOnBlock(amps, rows, block, slots) {
   const only = !libRow && spot && spot.what !== 'damaged' ? ampFloorOnly(slots, num, block.model) : null;
   const held = (amps.held || {})[String(num)];
   if (only) {
-    return {num, variant, id: null, name: only.name || (spot && spot.name) || 'Number ' + num, icon: '', gear: '', row: null,
+    return {num, variant, id: null, name: only.name || (spot && spot.name) || 'Number ' + num, icon: spot.icon || '', gear: spot.gear || '', row: null,
             amp: ampFloorOnlyRow(only, variant, held), state: 'floor', missing: false, floorOnly: true};
   }
   // (there, but in no version this block plays: said so, never "Nothing at number")
   if (!libRow && !id && spot && spot.what !== 'damaged' && Array.isArray(held) && held.length) {
-    return {num, variant, id: null, name: spot.name || 'Number ' + num, icon: '', gear: '', row: null,
+    return {num, variant, id: null, name: spot.name || 'Number ' + num, icon: spot.icon || '', gear: spot.gear || '', row: null,
             amp: ampFloorOnlyRow({num, variant: held[0], lacks: true}, variant, held), state: 'absent', missing: true, floorOnly: true};
   }
   const state = row ? ampState(row, variant) : 'empty';
@@ -955,7 +956,7 @@ function ampPickerCards(block, cards, query, seg) {
   for (const [n, spot] of Object.entries(amps.numbers || {})) {
     const held = (amps.held || {})[n];
     if (spot.id || spot.what === 'damaged' || !Array.isArray(held) || !held.length) continue;
-    all.push({n: Number(n), spot, row: {name: spot.name || 'Number ' + n, icon: '', gear: ''},
+    all.push({n: Number(n), spot, row: {name: spot.name || 'Number ' + n, icon: spot.icon || '', gear: spot.gear || ''},
               amp: ampFloorOnlyRow({num: Number(n), variant: held[0], lacks: true}, want, held)});
   }
   all.sort((a, b) => a.n - b.n);

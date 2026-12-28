@@ -195,11 +195,15 @@ page). A tile in the top bar shows them. It is no block: it takes no place in th
 
 **The values** are number 238 in commands 24 (read) and 25 (write), through `src/floor_settings_live.js`:
 
-| Number | Means |
+| Bits 0..7 | Means |
 |---|---|
 | 0 | no values of its own: the global ones |
 | 1 to 22 | 1 + 2 x (beats - 2) + accent (0 or 1) |
-| 65535 | made by a newer version: shown as such, never written |
+| 255 | made by a newer version: shown as such, never written |
+
+Bits 8..15 are the Floor's **load count**: one up (255 goes to 0) with every preset it loads or is sent whole. A write
+carries the count of the values the player saw. The Floor refuses another count with -3 and changes nothing, so a write
+that comes after a footswitch has changed the preset cannot land in the new one.
 
 - 238 is no setting: it is not in the table, in command 85's answer, in the settings file or in the kept copy. 237 (Per
   Preset) is never written as a number of its own, only in its pack word.
@@ -209,7 +213,11 @@ page). A tile in the top bar shows them. It is no block: it takes no place in th
   controls are open. With them closed nothing is asked in between. The focus reads the global beats and accent again too.
 - A change is read, written once and read again. A value that changed on the Floor meanwhile is shown and nothing is
   written. A drag sends its end only. Reading and changing presets never write. An answer, or a change still waiting,
-  that belongs to the preset before is dropped.
+  that belongs to the preset before is dropped. So is one whose reading has another load count, also before HX Edit has
+  noticed the new preset, and the new preset's values are shown; it is never written with the new count. After a refused
+  write the count is read again: the same one means a Floor that was loading, and the write is tried again.
+- The controls belong to the preset they were drawn for and are made again for another: a knob held while the preset
+  changes sends nothing.
 
 **Save.** HX Edit does not know these values, so a change the Floor took adds one empty step to HX Edit's undo history
 (`markChanged` in `src/target_binding.js`, as the look's mark does): Save and the changed dot light, and nothing is sent.
@@ -223,8 +231,6 @@ buffer, which holds the values. `"metronomeMarksPreset": false` in settings.json
 - Exports, copies and backups made with HX Edit do not hold the values. The controls say so.
 - HX Edit sends the whole preset for some chain edits and Undos, without these values; what the Floor keeps then is the
   firmware's part.
-- A request does not name its preset. If a footswitch changes the preset on the Floor in the moment between the read and
-  the write, before HX Edit has noticed, the write can reach the new preset.
 
 **To try on a Floor**
 
@@ -232,7 +238,8 @@ buffer, which holds the values. `"metronomeMarksPreset": false` in settings.json
 2. Save, load another preset, come back: the values are there. The same with Ctrl+S.
 3. Change Beats, then Ctrl+Z: the beats stay, and what Save shows.
 4. Change Beats and a look in one preset, in both orders; undo and save each.
-5. Change presets quickly with the controls open, from HX Edit and with footswitches: no preset gets marked by itself.
+5. Change presets quickly with the controls open, from HX Edit and with footswitches, also while a knob is held:
+   no preset gets marked or changed by itself.
 6. Change Beats on the Floor with the controls open: the tile follows within 5 s.
 7. Turn Per Preset off and on: the tile, the controls and the settings page agree.
 

@@ -3,12 +3,13 @@
 
 A Floor whose settings table (the 0x4f answer's "set") lists Per Preset (237) keeps a preset's own beats and accent in the
 preset. They are read and written as number 238 through the Floor settings sender (floor_settings_live.js, commands 24
-and 25): 0 = none, the global settings play; 1 + 2 x (beats - 2) + accent, so 1 to 22; 65535 = a newer version's, read
-only. 238 is no setting: it is in no settings list, backup or kept copy, so it never goes through Changes.ask or
+and 25). Bits 0..7: 0 = none, the global settings play; 1 + 2 x (beats - 2) + accent, so 1 to 22; 255 = a newer
+version's, read only. Bits 8..15: the Floor's load count, another one with every preset it takes. A write carries the count
+of the reading the player saw, and the Floor refuses any other (-3): no write reaches another preset. 238 is no setting: it is in no settings list, backup or kept copy, so it never goes through Changes.ask or
 Changes.values. A write changes the edit buffer only; the Floor keeps it when the preset is saved.
 
-Every read and every write belongs to the preset it was asked for: `epoch` goes up with each preset HX Edit loads, and an
-answer or a change of an earlier one is dropped. Nothing is written but on the player's own change. -3 while a preset
+Every read and every write belongs to the preset it was asked for: `epoch` goes up with each preset HX Edit loads, and with
+each reading that has another load count (a footswitch, before HX Edit has noticed). An answer or a change of an earlier one is dropped. Nothing is written but on the player's own change. -3 while a preset
 loads means "ask again", never a failure. The launcher's one-Floor-job lock is held for each exchange; Changes' own
 serial lock is not, so a slow read never makes a click on the settings page fail."""
 import threading
@@ -18,7 +19,7 @@ import floor_unbound
 from floor_settings_change import LOCAL_CODES, READ, REFUSED_CODES, WRITE
 
 NUMBER = 238
-NONE, HIGHEST, NEWER = 0, 22, 65535
+NONE, HIGHEST, NEWER = 0, 22, 255
 LEAST_BEATS, MOST_BEATS = 2, 12
 ON, BEATS, ACCENT, PER_PRESET = 0xD1, 0xD6, 0xD7, 0xED      # the Unbound settings' vids
 LOADING = -3                        # the Floor's code while a preset loads (and for a write it does not take)
@@ -67,6 +68,7 @@ class Metronome:
         self.wake = threading.Condition()
         self.key, self.epoch = None, 0
         self.raw = None                 # the preset's number as last read, None: not read yet
+        self.count = None               # the Floor's load count in that reading
         self.seen = False               # 238 has answered: the build has it (the tile is shown from then on)
         self.absent = False             # only errors though no preset was loading (ABSENT): never asked again
         self.nones = 0                  # such errors one after another
@@ -107,9 +109,17 @@ class Metronome:
             if key == self.key and not (again and self.raw is not None):
                 return
             self.key, self.epoch = key, self.epoch + 1
-            self.raw, self.want, self.said, self.unsure = None, None, None, None
+            self.raw, self.count, self.want, self.busy, self.said, self.unsure = None, None, None, False, None, None
             self._due(AFTER_LOAD)
         self.show()
+
+    def _another(self, got):
+        """(with the lock) A reading with another load count: the Floor has taken another preset, or this one anew, and HX Edit
+        may not have said so yet. Its values are shown; whatever was asked for the preset before is dropped."""
+        self.epoch += 1
+        (self.raw, self.count), self.want, self.busy, self.said, self.unsure = got, None, False, None, None
+        self._due(AFTER_LOAD)                       # (read once more: the count goes up before the values are taken)
+        self.trace({'event': 'another-preset'})
 
     def pane(self, shown):
         """Which pane of ours is shown, 'workbench' or 'focus', or '' (HX Edit's own screen: nothing is asked). Each pane's
@@ -240,12 +250,16 @@ class Metronome:
                 self.trace({'event': 'no-number'})
                 return
             if why is None:
-                self.raw, self.seen = got, True
+                self.seen = True
                 if with_globals:
                     self.globals_due = False
+            if why is None and self.count is not None and got[1] != self.count:
+                self._another(got)
+            elif why is None:
+                self.raw, self.count = got
                 self.due = self.clock() + SLOW if self.open else None
                 if self.unsure is not None:
-                    if self.unsure == (epoch, got):
+                    if self.unsure == (epoch, self.raw):
                         key, self.said = self.key, None
                     self.unsure = None
             else:
@@ -255,8 +269,11 @@ class Metronome:
         self.show()
 
     def _change(self, epoch):
-        """The page's change: read, write once, read again. Tried again only while nothing has been written."""
-        deadline, end, shown = self.clock() + WRITE_WAIT, None, self.raw
+        """The page's change: read, write once, read again. Tried again only while nothing has been written, and always
+        with the load count of the values the page showed."""
+        deadline, end, got = self.clock() + WRITE_WAIT, None, None
+        with self.wake:
+            shown = (self.raw, self.count)
         while end is None:
             with self.wake:
                 if self.want is None or self.want[0] != epoch or epoch != self.epoch:
@@ -268,13 +285,15 @@ class Metronome:
                 self.sleep(AGAIN)
         key = None
         with self.wake:
-            if epoch != self.epoch or end is None:              # (another preset meanwhile: nothing said about it)
+            if end == 'another' and epoch == self.epoch:
+                self._another(got)
+            elif epoch != self.epoch or end is None:              # (another preset meanwhile: nothing said about it)
                 if self.want is None or self.want[0] != self.epoch:
                     self.want, self.busy = None, False
                 end = 'dropped'
             else:
                 if got is not None:
-                    self.raw = got
+                    self.raw = got[0]
                 if self.want is not None and self.want[1] == to:
                     self.want, self.busy = None, False
                 self.said = None if end in ('changed', 'same') else end if end in ('floorChanged', 'kept', 'refused', 'unknown') else 'notSent'
@@ -291,20 +310,22 @@ class Metronome:
         got, why = self._number()
         if why is not None:
             return None, why
-        if got == NEWER or got != shown:
+        if got[1] != shown[1]:
+            return got, 'another'
+        if got[0] == NEWER or got != shown:
             return got, 'floorChanged'
-        if got == to:
+        if got[0] == to:
             return got, 'same'
         if epoch != self.epoch:
             return None, 'dropped'
-        answer = self.changes.request(WRITE, NUMBER, to)
+        answer = self.changes.request(WRITE, NUMBER, shown[1] << 8 | to)
         if answer.get('refused') is not None:
             return None, self.changes.why(answer)
         rc = answer.get('rc')
         if answer.get('lost') or isinstance(rc, bool) or not isinstance(rc, int) or (rc in LOCAL_CODES and rc not in REFUSED_CODES):
             return None, 'unknown'
         if rc == LOADING:
-            return None, 'loading'
+            return None, 'loading'                  # (or another count: the reading of the next try tells)
         until = self.clock() + WRITE_WAIT
         while True:
             got, why = self._number()
@@ -313,7 +334,9 @@ class Metronome:
             self.sleep(AGAIN)
         if why is not None:
             return None, 'unknown'
-        return got, 'changed' if got == to else 'kept' if rc == 0 else 'refused'
+        if got[1] != shown[1]:
+            return got, 'another'
+        return got, 'changed' if got[0] == to else 'kept' if rc == 0 else 'refused'
 
     def _job(self, work):
         lock = self.changes.job_lock
@@ -327,7 +350,7 @@ class Metronome:
                 lock.release()
 
     def _number(self, with_globals=False):
-        """(238 as the Floor has it, None) or (None, why): 'loading', 'none' (this build does not know the number), or
+        """((the preset's number, the load count), None) or (None, why): 'loading', 'none' (this build does not know the number), or
         what kept the request from going. with_globals: the global settings' words first."""
         if with_globals:
             fresh = {}
@@ -345,9 +368,10 @@ class Metronome:
         raw, why = self.changes.value_of(answer, NUMBER)
         if why is not None:
             return None, why
-        if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        if isinstance(raw, bool) or not isinstance(raw, int) or not 0 <= raw <= 0xffff:
             return None, 'unreadable'
-        return (raw if raw <= HIGHEST else NEWER), None
+        number, count = raw & 0xff, raw >> 8
+        return (number if number <= HIGHEST else NEWER, count), None
 
     def trace(self, line):
         self.changes.trace({'type': 'floorMetronome', **line})

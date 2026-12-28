@@ -64,9 +64,14 @@
   }
   // One per page. send(name, value): the page's ask. changed(): the page draws the tile and the open controls again.
   function Controls(send, changed) {
-    const api = {view: null, open: false, block: {dsp: -1, id: 'metronome', own: set}};
+    const api = {view: null, open: false, block: null};
+    // The controls belong to the preset they were made for (the view's epoch; the page makes them again for another, key()):
+    // a knob still held, or a key's last step, when the preset changes is never sent for the new one.
+    const blockFor = epoch => ({dsp: -1, id: 'metronome', own: (key, value, phase) => set(epoch, key, value, phase)});
+    api.block = blockFor(null);
     const now = () => ({beats: valueOf(BEATS), accent: valueOf(ACCENT)});
-    function set(key, value, phase) {
+    function set(epoch, key, value, phase) {
+      if (!api.view || api.view.epoch !== epoch) { held.delete(key); return; }
       if (phase !== 'single' && phase !== 'end') return;   // (the Floor gets a drag's end only)
       const v = api.view, want = now();
       if (!v || panelView(v).locked || typeof want.beats !== 'number') return;
@@ -84,6 +89,7 @@
       // (what the hand set stays while its change is on its way; a drag going on is not taken from the hand)
       const dragging = [BEATS, ACCENT].some(k => held.has(k) && held.get(k).until === 0);
       if (!v || !before || before.epoch !== v.epoch || (!v.busy && !dragging)) letGo();
+      if (v && (!before || before.epoch !== v.epoch)) api.block = blockFor(v.epoch);
       ownValues.set(BEATS, v && v.now ? v.now.beats : undefined); ownValues.set(ACCENT, v && v.now ? v.now.accent : undefined);
       if (!v && api.open) api.open = false;
       changed();
@@ -94,8 +100,8 @@
       send('metronomeView', {do: open ? 'open' : 'close'});
       changed();
     };
-    api.press = doing => {
-      if (doing === 'global' && api.view) { letGo(); send('metronome', {epoch: api.view.epoch, to: 0}); }
+    api.press = (doing, epoch) => {
+      if (doing === 'global' && api.view && api.view.epoch === epoch) { letGo(); send('metronome', {epoch, to: 0}); }
       else if (doing === 'perPreset') send('metronomeView', {do: 'perPreset'});
     };
     // The page got the focus: the Floor's values may have changed meanwhile
@@ -118,7 +124,7 @@
     // from the Floor never takes a knob from the hand
     let notes = null, filled = '';
     api.notes = () => {
-      const p = panelView(api.view), box = notes || (notes = document.createElement('div')), key = JSON.stringify(p);
+      const p = panelView(api.view), box = notes || (notes = document.createElement('div')), epoch = api.view && api.view.epoch, key = JSON.stringify([p, epoch]);
       box.className = 'metronotes';
       if (!p || key === filled) return box;
       const main = document.createElement('div'), small = document.createElement('div');
@@ -128,7 +134,7 @@
       if (p.button) {
         const b = document.createElement('button');
         b.className = 'btn'; b.textContent = p.button.label; b.title = p.button.title; b.disabled = p.button.disabled;
-        b.onclick = () => api.press(p.button.do);
+        b.onclick = () => api.press(p.button.do, epoch);
         main.append(b);
       }
       for (const words of p.small) line(small, words, 'small');
@@ -136,7 +142,7 @@
     };
     api.locked = () => { const p = panelView(api.view); return !p || p.locked; };
     // (what the knobs themselves are made from: they are made again only when this changes)
-    api.key = () => JSON.stringify([api.locked(), api.view && api.view.global]);
+    api.key = () => JSON.stringify([api.locked(), api.view && api.view.global, api.view && api.view.epoch]);
     return api;
   }
   const out = {WORDS, ICON, code, tileView, panelView, params, Controls};

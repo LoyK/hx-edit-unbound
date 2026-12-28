@@ -45,7 +45,12 @@ class Floor(FakeFloor):
         found = table().settings
         word = unbound.insert(found[0xD1], unbound.EMPTY_WORD, 1)
         super().__init__({**stock_values(), 58: word, 62: unbound.insert(found[0xED], unbound.EMPTY_WORD, per), 238: number}, **behaviour)
-        self.script, self.on_request = [], None
+        self.script, self.on_request, self.count = [], None, 0
+
+    def load(self, number):
+        """Another preset on the Floor (a footswitch): HX Edit has not said anything yet."""
+        self.count = (self.count + 1) % 256
+        self.values[238] = number
 
     def __call__(self, name, *args):
         if name == 'floor_setting_request' and args[1] == 238:
@@ -56,10 +61,22 @@ class Floor(FakeFloor):
                 if answer is not None:
                     self.sent.append(args)
                     return {'rc': -3} if answer == 'loading' else dict(answer)
+            command, _, value = args
+            if command == 25 and (value >> 8 != self.count or (value & 0xff) > 22):
+                self.sent.append(args)
+                return {'rc': -3}
+            self.values[238] |= self.count << 8
+            try:
+                return super().__call__(name, *args)
+            finally:
+                self.values[238] &= 0xff
         return super().__call__(name, *args)
 
     def number_requests(self):
-        return [(c, v) for c, sid, v in self.sent if sid == 238]
+        return [(c, v if v is None else v & 0xff) for c, sid, v in self.sent if sid == 238]
+
+    def words(self):
+        return [v for c, sid, v in self.sent if sid == 238 and c == 25]
 
 
 class World:
@@ -81,6 +98,7 @@ class World:
         self.now += seconds
 
     def load(self, key):
+        """HX Edit says another preset is loaded."""
         self.metro.note({'type': 'presetRound', 'kind': 'loaded', 'key': key})
 
     def later(self, seconds=1.0, step=.1):
@@ -99,7 +117,7 @@ class NumberTests(unittest.TestCase):
         self.assertEqual([fm.code(2, False), fm.code(2, True), fm.code(4, True), fm.code(12, True)], [1, 2, 6, 22])
         for raw in range(1, 23):
             self.assertEqual(fm.code(**fm.values(raw)), raw)
-        for raw in (0, 23, 65535, None, True):
+        for raw in (0, 23, 255, None, True):
             self.assertIsNone(fm.values(raw))
 
     def test_the_build_is_known_by_per_preset_in_its_table(self):
@@ -127,7 +145,7 @@ class ReadTests(unittest.TestCase):
                          (False, 'global', {'beats': 7, 'accent': False}, {'beats': 4, 'accent': True}))
 
     def test_a_newer_versions_values_are_read_only(self):
-        world = World(Floor(65535))
+        world = World(Floor(255))
         view = world.later()
         self.assertEqual((view['state'], view['source'], view['own']), ('newer', 'global', None))
         self.assertFalse(world.ask(3))
@@ -387,6 +405,115 @@ class WriteTests(unittest.TestCase):
         self.assertEqual(world.floor.sent, [])
 
 
+class LoadCountTests(unittest.TestCase):
+    """The Floor's load count (bits 8..15): a change made for one preset never lands in another."""
+
+    def ready(self, number=0, count=0):
+        floor = Floor(number)
+        floor.count = count
+        world = World(floor)
+        world.metro.look({'do': 'open'})
+        world.later()
+        floor.sent.clear()
+        return world
+
+    def at(self, world, command, act):
+        """act() just before the Floor gets the next `command`."""
+        def before(got):
+            if got == command:
+                world.floor.on_request = None
+                act()
+        world.floor.on_request = before
+
+    def test_a_write_carries_the_count_of_its_reading(self):
+        for count in (0, 7, 255):
+            world = self.ready(count=count)
+            world.ask(5)
+            self.assertEqual((world.later()['own'], world.floor.words(), world.marks), (fm.values(5), [count << 8 | 5], ['0:5']))
+
+    def test_a_footswitch_between_the_read_and_the_write(self):
+        for count in (3, 255):                                   # (255: the count goes round to 0)
+            world = self.ready(12, count)
+            epoch = world.metro.epoch
+            self.at(world, 25, lambda: world.floor.load(9))
+            world.ask(5)
+            view = world.later(6)
+            self.assertEqual((world.floor.values[238], world.floor.words(), world.marks), (9, [count << 8 | 5], []))
+            self.assertEqual((view['own'], view['busy'], view['said'], view['state']), (fm.values(9), False, None, 'read'))
+            self.assertGreater(view['epoch'], epoch)
+
+    def test_the_new_preset_with_the_same_values_is_another_preset_too(self):
+        world = self.ready(12)
+        self.at(world, 25, lambda: world.floor.load(12))
+        world.ask(5)
+        world.later(6)
+        self.assertEqual((world.floor.values[238], len(world.floor.words()), world.marks), (12, 1, []))
+
+    def test_a_footswitch_before_the_changes_own_reading(self):
+        world = self.ready(12)
+        world.floor.load(12)
+        world.ask(5)
+        world.later(6)
+        self.assertEqual((world.floor.values[238], world.floor.words(), world.marks), (12, [], []))
+
+    def test_a_footswitch_after_the_write_marks_nothing(self):
+        world = self.ready(12)
+        self.at(world, 25, lambda: self.at(world, 24, lambda: world.floor.load(5)))
+        world.ask(5)
+        view = world.later()
+        self.assertEqual((world.floor.words(), world.marks, view['own'], view['said']), ([5], [], fm.values(5), None))
+
+    def test_a_lost_answer_is_not_settled_by_another_preset(self):
+        world = self.ready(12)
+        world.floor.script = [None, {'lost': True, 'why': 'fault'}]
+        world.ask(5)
+        world.metro.step()
+        world.floor.load(5)
+        view = world.later()
+        self.assertEqual((world.marks, view['said']), ([], None))
+
+    def test_changes_queued_behind_one_that_was_refused_are_dropped_too(self):
+        world = self.ready(12)
+        epoch = world.metro.epoch
+        def switch():
+            world.floor.load(9)
+            self.assertTrue(world.metro.ask({'epoch': epoch, 'to': 7}))       # (the page still shows the preset before)
+        self.at(world, 25, switch)
+        world.ask(5)
+        world.later(6)
+        self.assertFalse(world.metro.ask({'epoch': epoch, 'to': 8}))           # (and one that was on its way)
+        world.later(6)
+        self.assertEqual((world.floor.values[238], world.floor.words(), world.marks), (9, [5], []))
+        # a change made on what the new preset shows goes, with its count
+        self.assertTrue(world.ask(8))
+        world.later()
+        self.assertEqual((world.floor.values[238], world.floor.words()[1:]), (8, [1 << 8 | 8]))
+
+    def test_the_slow_reading_sees_a_footswitch_before_hx_edit_does(self):
+        world = self.ready(12)
+        epoch = world.metro.epoch
+        world.floor.load(3)
+        self.assertEqual(world.later(6)['own'], fm.values(3))
+        self.assertFalse(world.metro.ask({'epoch': epoch, 'to': 5}))
+        world.load('0:6')                                                       # (then HX Edit notices)
+        self.assertEqual((world.later()['own'], world.floor.words()), (fm.values(3), []))
+
+    def test_refused_while_loading_with_the_same_count_is_tried_again(self):
+        world = self.ready(12, 4)
+        world.floor.script = [None, 'loading']
+        world.ask(5)
+        world.later()
+        self.assertEqual((world.floor.values[238], world.floor.words(), world.marks), (5, [4 << 8 | 5] * 2, ['0:5']))
+
+    def test_a_change_not_yet_begun_leaves_nothing_busy(self):
+        world = self.ready(12)
+        world.ask(5)
+        world.floor.load(9)
+        world.load('0:6')
+        self.assertFalse(world.metro.view()['busy'])
+        self.assertEqual((world.later()['own'], world.floor.words()), (fm.values(9), []))
+
+
 class ThreadTests(unittest.TestCase):
     def test_the_thread_ends_with_hx_edit(self):
         floor = Floor(6)
@@ -519,13 +646,13 @@ class PageTests(unittest.TestCase):
         return {**World(Floor(number, per)).later(), **more}
 
     def test_the_tile_says_whose_values_are_in_force(self):
-        views = [self.view(12), self.view(0), self.view(12, 0), self.view(65535), self.view(0, state='reading', source=None, now=None), None]
+        views = [self.view(12), self.view(0), self.view(12, 0), self.view(255), self.view(0, state='reading', source=None, now=None), None]
         found = self.run_page(f'const V = {json.dumps(views)};', 'V.map(v => { const t = M.tileView(v); return t && [t.beats, t.accent, t.whose === M.WORDS.preset, t.whose === M.WORDS.global]; })')
         self.assertEqual(found, [['7', True, True, False], ['4', True, False, True], ['4', True, False, True], ['4', True, False, True],
                                  [found[4][0], False, False, False], None])
 
     def test_the_lines_and_the_button(self):
-        views = [self.view(12), self.view(0), self.view(12, 0), self.view(65535), self.view(12, said='notSent'), self.view(12, metronome=False)]
+        views = [self.view(12), self.view(0), self.view(12, 0), self.view(255), self.view(12, said='notSent'), self.view(12, metronome=False)]
         found = self.run_page(f'const V = {json.dumps(views)}, W = M.WORDS, name = w => Object.keys(W).find(k => W[k] === w) || w;',
                               'V.map(v => { const p = M.panelView(v); return [p.locked, p.button && p.button.do, p.lines.map(l => name(l.words)), p.small.map(name)]; })')
         always = ['undo', 'copies']
@@ -553,13 +680,31 @@ class PageTests(unittest.TestCase):
                               '[during, got, sent, text(c.params()[0])]')
         self.assertEqual(found, [['6', 0], [['metronome', {'epoch': 1, 'to': 12}]], [], '7'])      # (never a block's "set")
 
+    def test_a_knob_held_over_a_preset_change_sends_nothing(self):
+        for state in ({}, {'state': 'reading', 'source': None, 'now': None}):
+            other = self.view(12, epoch=2, **state)
+            found = self.run_page(f'const V = {json.dumps(self.view(0))}, O = {json.dumps(other)};' + self.CONTROLS +
+                                  "const old = c.block, key = c.key(); setValue(old, 'metronome:beats', 4, 'begin'); setValue(old, 'metronome:beats', 9, 'move');"
+                                  " c.set(O); const again = key !== c.key() && old !== c.block;"      # (the page makes its knobs again)
+                                  " setValue(old, 'metronome:beats', 10, 'move'); setValue(old, 'metronome:beats', 11, 'end');"
+                                  " setValue(old, 'metronome:accent', false, 'single'); c.press('global', 1);",
+                                  "[again, got, valueOf('metronome:beats') ?? null]")
+            self.assertEqual(found, [True, [], None if state else 7])
+
+    def test_the_new_presets_own_drag_goes_while_an_old_keys_last_step_comes(self):
+        found = self.run_page(f'const V = {json.dumps(self.view(0))}, O = {json.dumps(self.view(12, epoch=2))};' + self.CONTROLS +
+                              "const old = c.block; setValue(old, 'metronome:beats', 5, 'begin'); c.set(O);"
+                              " setValue(c.block, 'metronome:beats', 7, 'begin'); setValue(old, 'metronome:beats', 5, 'end');"
+                              " setValue(c.block, 'metronome:beats', 8, 'end');", 'got')
+        self.assertEqual(found, [['metronome', {'epoch': 2, 'to': fm.code(8, True)}]])
+
     def test_back_to_where_it_was_sends_nothing(self):
         found = self.run_page(f'const V = {json.dumps(self.view(0))};' + self.CONTROLS +
                               "setValue(c.block, 'metronome:beats', 4, 'begin'); setValue(c.block, 'metronome:beats', 4, 'end');", 'got')
         self.assertEqual(found, [])
 
     def test_locked_controls_send_nothing(self):
-        for view in (self.view(12, 0), self.view(65535)):
+        for view in (self.view(12, 0), self.view(255)):
             found = self.run_page(f'const V = {json.dumps(view)};' + self.CONTROLS + "setValue(c.block, 'metronome:accent', false, 'single');", 'got')
             self.assertEqual(found, [])
 

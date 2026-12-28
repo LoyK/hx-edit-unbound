@@ -145,13 +145,22 @@ class ReadTests(unittest.TestCase):
     def test_a_build_without_the_number_is_never_asked_again(self):
         for answer in ({'rc': -5}, {'rc': -1000, 'local': 'x'}):
             floor = Floor(6)
-            floor.script = [answer]
+            floor.script = [answer] * 3
             world = World(floor)
             self.assertIsNone(world.later(30))
             world.load('0:6')
             world.metro.look({'do': 'open'})
             self.assertIsNone(world.later(30))
-            self.assertEqual(len(floor.number_requests()), 1)
+            self.assertEqual(len(floor.number_requests()), 3)
+
+    def test_one_bad_answer_at_the_start_does_not_hide_the_tile(self):
+        for answer in ({'rc': -5}, {'rc': -1000, 'local': 'x'}, {'rc': -28, 'local': 'x'}, {'lost': True, 'why': 'fault'}):
+            floor = Floor(6)
+            floor.script = [answer] * 2
+            self.assertEqual(World(floor).later(3)['now'], {'beats': 4, 'accent': True})
+        floor = Floor(6)
+        floor.script = [{'rc': -28, 'local': 'x'}] * 10                # (HX Edit's own codes never mean "no such number")
+        self.assertIsNotNone(World(floor).later(30))
 
     def test_one_error_later_does_not_take_the_tile_away(self):
         floor = Floor(6)
@@ -396,6 +405,49 @@ class ThreadTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
+    def test_the_launchers_own_lines_run(self):
+        # the block that makes it and the request branch, run as they are written
+        import textwrap
+        source = text('start-hx-edit-nam.pyw').replace('\r\n', '\n')
+        make = source[source.index('            if settings_change is not None:\n                import floor_metronome'):]
+        make = textwrap.dedent(make[:make.index('            if (workbench is not None and FLOOR_SETTINGS_READ')])
+        pane = source[source.index('            def metronome_pane():'):source.index('            def workbench_mode(')]
+        branch = source[source.index("                elif name in ('metronome', 'metronomeView'):"):]
+        branch = branch[:branch.index('                elif ', 20)].replace('elif', 'if', 1)
+        world = World(Floor(6))
+        shown, posted, started = [], [], []
+        class Made(fm.Metronome):
+            def start(self):
+                started.append(self)
+                return self
+        space = {'settings_change': world.changes, 'FLOOR_SETTINGS_READ': world.reading, 'trace': lambda line: None, 'metronome': None,
+                 'floor_panes': lambda: [SimpleNamespace(show_metronome=shown.append)], 'detached': threading.Event(),
+                 'nam_catalog': SimpleNamespace(load_settings=lambda: {}), 'script': SimpleNamespace(post=posted.append),
+                 'focus_on': [False], 'workbench_on': [True]}
+        real, fm.Metronome = fm.Metronome, Made
+        try:
+            exec(textwrap.dedent(pane) + '\n' + make, space)
+        finally:
+            fm.Metronome = real
+        made = space['metronome']
+        self.assertEqual((started, made.shown), ([made], 'workbench'))
+        made.clock, made.sleep = lambda: world.now, world.sleep
+        made.note({'type': 'presetRound', 'kind': 'loaded', 'key': '0:5'})
+        world.metro = made
+        world.later()
+        self.assertEqual(shown[-1]['now'], {'beats': 4, 'accent': True})
+        def ask(name, value, on=True):
+            exec(textwrap.dedent(branch), dict(space, name=name, value=value, shown=on))
+        ask('metronomeView', {'do': 'open'})
+        self.assertTrue(made.open)
+        ask('metronome', {'epoch': made.epoch, 'to': 9}, on=False)
+        world.later()
+        self.assertEqual(world.floor.values[238], 6)
+        ask('metronome', {'epoch': made.epoch, 'to': 9})
+        world.later()
+        self.assertEqual((world.floor.values[238], posted),
+                         (9, [{'type': 'focusCommand', 'payload': {'action': 'markMetronome', 'key': '0:5'}}]))
+
     def test_the_launcher(self):
         source = text('start-hx-edit-nam.pyw')
         self.assertIn('if floor_metronome.supported(FLOOR_SETTINGS_READ):', source)
@@ -412,6 +464,13 @@ class WiringTests(unittest.TestCase):
             self.assertIn('<script src="metronome.js"></script>', source)
             self.assertLess(source.index('src="pane_controls.js"'), source.index('src="metronome.js"'))
             self.assertIn("else if (message.type === 'metronome') { metro.set(message.metronome); return; }", source)
+
+    def test_a_reading_while_the_tile_is_closed_leaves_the_blocks_knobs(self):
+        # (a knob held while the metronome's answer comes: the deck is made again only when it was the metronome's)
+        source = text('focus_view.html')
+        made = source[source.index('const metro = Metronome.Controls('):source.index("let metroAt = '';")]
+        self.assertIn("if (!metro.open && shownKey.startsWith('metro')) {", made)
+        self.assertEqual(made.count("shownKey = ''"), 1)
 
     def test_a_pane_that_comes_up_later_gets_the_view(self):
         from focus_view import FocusView

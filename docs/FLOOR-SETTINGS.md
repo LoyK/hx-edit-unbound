@@ -203,8 +203,8 @@ page). A tile in the top bar shows them. It is no block: it takes no place in th
 
 - 238 is no setting: it is not in the table, in command 85's answer, in the settings file or in the kept copy. 237 (Per
   Preset) is never written as a number of its own, only in its pack word.
-- Error -3 while a preset loads means "ask again" and is not shown. Another error to the first read means a build
-  without the number: no tile, and it is not asked again.
+- Error -3 while a preset loads means "ask again" and is not shown. Three other errors in a row to the
+  first read mean a build without the number: no tile, and it is not asked again.
 - It is read after a preset has loaded (also the same one again), when the window gets the focus, and every 5 s while the
   controls are open. With them closed nothing is asked in between. The focus reads the global beats and accent again too.
 - A change is read, written once and read again. A value that changed on the Floor meanwhile is shown and nothing is

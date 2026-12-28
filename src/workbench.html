@@ -558,7 +558,7 @@
   .metronotes, .metronotes > div { display: grid; gap: 8px; justify-items: start; align-content: center; }
   .metronotes p { margin: 0; color: var(--dim); } .metronotes p.warn { color: #f0c94a; } .metronotes p.small { color: var(--faint); font-size: 12px; }
   .sliders > .metronotes { margin: 14px 0 4px; max-width: 520px; }
-  .lay-stage .metronotes { max-width: none; min-width: 0; grid-template-columns: minmax(0, auto) minmax(0, auto); gap: 8px 36px; }
+  .lay-stage .metronotes { max-width: none; min-width: 0; grid-template-columns: minmax(0, auto) minmax(0, auto); gap: 8px 36px; } .lay-stage .metronotes > :last-child { max-width: 220px; }
   .lay-stage .knobs:has(> .metronotes) { flex-wrap: nowrap; } .lay-stage .knobs:has(> .metronotes) > :not(.metronotes) { flex: none; }
   .insp [inert] { opacity: .45; }
   /* an Undo or Redo on its way to HX Edit (S5) */

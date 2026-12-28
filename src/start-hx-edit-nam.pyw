@@ -1710,6 +1710,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             script.post({'type': 'focusCommand', 'payload': {'action': 'markMetronome', 'key': key}})
                     metronome = floor_metronome.Metronome(settings_change, on_show=metronome_show, on_mark=metronome_mark,
                                                           trace=trace).start()
+                    metronome_pane()
             if (workbench is not None and FLOOR_SETTINGS_READ is not None and FLOOR_SETTINGS_READ.table is not None
                     and isinstance(FLOOR_SETTINGS, dict) and FLOOR_SETTINGS.get('state') == 'read'):
                 try:

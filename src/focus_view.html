@@ -859,7 +859,12 @@ function fill(el, p) {
 }
 // The metronome tile (metronome.js): its controls take the block's place in the deck until it is closed or another block
 // is picked
-const metro = Metronome.Controls(ask, () => { metro.fillTile($('metro')); if (!metro.open) shownKey = ''; if (catalog && state) render(); });
+const metro = Metronome.Controls(ask, () => {
+  metro.fillTile($('metro'));
+  // (only when the deck was the metronome's: a reading that comes while a block's knob is held must not make it again)
+  if (!metro.open && shownKey.startsWith('metro')) { shownKey = ''; $('controls').replaceChildren(); $('bypass').hidden = false; }
+  if (catalog && state) render();
+});
 let metroAt = '';
 const selectedWord = () => state && state.selected ? state.selected.dsp + ':' + state.selected.id : '';
 function drawMetro() {

@@ -23,6 +23,7 @@ LEAST_BEATS, MOST_BEATS = 2, 12
 ON, BEATS, ACCENT, PER_PRESET = 0xD1, 0xD6, 0xD7, 0xED      # the Unbound settings' vids
 LOADING = -3                        # the Floor's code while a preset loads (and for a write it does not take)
 MARK_SWITCH = 'metronomeMarksPreset'
+ABSENT = 3                          # errors to the first read, one after another, that mean a build without the number
 AFTER_LOAD = .3                     # s after a preset change before its values are asked for
 AGAIN = .5                          # ... and between tries while the Floor or the link is busy
 TRIES = 20                          # tries at that pace, then at the slow one
@@ -67,7 +68,8 @@ class Metronome:
         self.key, self.epoch = None, 0
         self.raw = None                 # the preset's number as last read, None: not read yet
         self.seen = False               # 238 has answered: the build has it (the tile is shown from then on)
-        self.absent = False             # it answered with an error though no preset was loading: never asked again
+        self.absent = False             # only errors though no preset was loading (ABSENT): never asked again
+        self.nones = 0                  # such errors one after another
         self.shown, self.open = '', False
         self.due, self.tries, self.globals_due = None, 0, True
         self.want = None                # a change waiting: (epoch, number)
@@ -232,7 +234,8 @@ class Metronome:
         with self.wake:
             if epoch != self.epoch:
                 return                              # (of the preset before; the new one has its own reading due)
-            if why == 'none' and not self.seen:
+            self.nones = self.nones + 1 if why == 'none' else 0
+            if self.nones >= ABSENT and not self.seen:
                 self.absent, self.due = True, None
                 self.trace({'event': 'no-number'})
                 return

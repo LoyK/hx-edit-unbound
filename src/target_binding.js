@@ -497,8 +497,8 @@ function installTargetBinding(options = {}) {
   let indexReread = null;
   function lastReread() { const found = indexReread; indexReread = null; return found; }
   function markChanged(editor) {
-    // Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", on unless false): a look
-    // change alone leaves the preset unchanged in HX Edit, whose Save, yellow dot and Undo follow its undo history
+    // Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", on unless false) and the metronome tile
+    // (docs/FLOOR-SETTINGS.md, "metronomeMarksPreset"): a look change, or the preset's metronome values, alone leaves the preset unchanged in HX Edit, whose Save, yellow dot and Undo follow its undo history
     // (live 2026-12-10: undo position 0 greyed, 1 after a knob nudge lit, Ctrl+Z back to 0 greyed again). One EMPTY
     // undo step: HX Edit's own undo open (+0xd4, 0x4ffa80, as setValues uses it: with the top bit it puts a group
     // record in the undo buffer, 0x291700) and close (+0xd8, 0x5044b0) with nothing written between. The close's

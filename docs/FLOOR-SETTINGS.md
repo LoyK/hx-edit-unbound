@@ -178,6 +178,64 @@ On a build with settings, a test copy of HX Edit, the switch on.
    pedal ranges, so it may clamp them).
 7. Look A's two switches on a Look A build.
 
+## The metronome tile
+
+A preset can hold its own Beats and Accent for the Floor's metronome (firmware with **Per Preset** on the Metronome
+page). A tile in the top bar shows them. It is no block: it takes no place in the chain and no DSP.
+
+- **Where:** beside the tempo in the Workbench, Classic+ and Rig on stage; before the DSP numbers in Focus Mode, which
+  shows no tempo. The classic view has none.
+- **The tile** shows the beats and the accent mark in force, and whose they are: "This preset" or "Global".
+- **A click** opens Beats (2 to 12), Accent and **Use the global settings** where the block's knobs are. Close, Esc, a
+  picked block or another tool brings the block back.
+- **Per Preset off:** the global values are in force, and the controls say so, are locked, and offer **Turn Per Preset
+  on**, which goes through the settings sender above as any Unbound setting.
+- **When there is a tile:** the settings table of the 0x4f answer has Per Preset (vid 0xED), and reading number 238 has
+  worked. With `"floorSettingsChange": false` there is none, since nothing can be read or written.
+
+**The values** are number 238 in commands 24 (read) and 25 (write), through `src/floor_settings_live.js`:
+
+| Number | Means |
+|---|---|
+| 0 | no values of its own: the global ones |
+| 1 to 22 | 1 + 2 x (beats - 2) + accent (0 or 1) |
+| 65535 | made by a newer version: shown as such, never written |
+
+- 238 is no setting: it is not in the table, in command 85's answer, in the settings file or in the kept copy. 237 (Per
+  Preset) is never written as a number of its own, only in its pack word.
+- Error -3 while a preset loads means "ask again" and is not shown. Another error to the first read means a build
+  without the number: no tile, and it is not asked again.
+- It is read after a preset has loaded (also the same one again), when the window gets the focus, and every 5 s while the
+  controls are open. With them closed nothing is asked in between. The focus reads the global beats and accent again too.
+- A change is read, written once and read again. A value that changed on the Floor meanwhile is shown and nothing is
+  written. A drag sends its end only. Reading and changing presets never write. An answer, or a change still waiting,
+  that belongs to the preset before is dropped.
+
+**Save.** HX Edit does not know these values, so a change the Floor took adds one empty step to HX Edit's undo history
+(`markChanged` in `src/target_binding.js`, as the look's mark does): Save and the changed dot light, and nothing is sent.
+Further changes add no second step while the first still stands. HX Edit's Save tells the Floor to store its own edit
+buffer, which holds the values. `"metronomeMarksPreset": false` in settings.json turns the step off.
+
+**Limits**
+
+- Undo of that step takes nothing back: the values on the Floor stay, though HX Edit may then show the preset as
+  unchanged. The controls say that Undo does not take a change back.
+- Exports, copies and backups made with HX Edit do not hold the values. The controls say so.
+- HX Edit sends the whole preset for some chain edits and Undos, without these values; what the Floor keeps then is the
+  firmware's part.
+- A request does not name its preset. If a footswitch changes the preset on the Floor in the moment between the read and
+  the write, before HX Edit has noticed, the write can reach the new preset.
+
+**To try on a Floor**
+
+1. Change Beats: the tile, the Floor's metronome and HX Edit's Save (lit) agree. Turn it back and forth: one undo step.
+2. Save, load another preset, come back: the values are there. The same with Ctrl+S.
+3. Change Beats, then Ctrl+Z: the beats stay, and what Save shows.
+4. Change Beats and a look in one preset, in both orders; undo and save each.
+5. Change presets quickly with the controls open, from HX Edit and with footswitches: no preset gets marked by itself.
+6. Change Beats on the Floor with the controls open: the tile follows within 5 s.
+7. Turn Per Preset off and on: the tile, the controls and the settings page agree.
+
 ## Parts
 
 | Part | What it does |
@@ -193,6 +251,8 @@ On a build with settings, a test copy of HX Edit, the switch on.
 | `src/workbench_layout.js` | the tool's sizes: under the chain; the stage's full view |
 | `src/floor_settings_change.py` | changing one setting (only with the switch): the checks on this PC, then read, write once, read again through the script |
 | `src/floor_settings_live.js` | the script inside HX Edit that sends 24 and 25 through HX Edit's own link (loaded only with the switch) |
+| `src/floor_metronome.py` | the metronome tile's reads, writes and view (number 238), and when a change marks the preset |
+| `src/metronome.js` | the tile and its controls' words, for the Workbench's page and Focus Mode's |
 | `src/floor_settings_keep.py` | the kept copy (floor-settings.json), noticing a reset, what differs and putting it back (only with the switch) |
 
 Tests (`tests/test_floor_settings.py`), all offline with pytest: a made-up answer built to the known layout (the list's

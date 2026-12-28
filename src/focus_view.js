@@ -572,6 +572,12 @@ function focusLookUnmark(mark, key, at) {
 function focusLookClear(mark, key, at, can) {
   return focusLookUnmark(mark, key, at) && mark.alone === true && !!can && can.undo === true && can.redo === false;
 }
+// The metronome tile's mark (docs/FLOOR-SETTINGS.md "The metronome tile"): whether a change of the preset's metronome
+// values needs an empty undo step of its own. Not while the last one still stands: the same preset, HX Edit's position
+// still at it, and no save since (saves: how many this script has seen).
+function focusMetronomeMark(mark, key, at, saves) {
+  return !(mark && mark.key === key && Number.isInteger(at) && mark.at === at && mark.saves === saves);
+}
 // HX Edit's Undo and Redo drive the look: an Undo (what 'undo') that starts at the mark (mark.at) takes it back, so
 // the draft is parked ('park': the saved look shown again); a Redo from just before it (mark.from) back to it brings
 // the draft back ('restore'). from / to: HX Edit's undo position before and after the call. One mark covers every
@@ -836,6 +842,24 @@ function installFocusView(options, parts) {
     }
     lookMark.parked = event === 'park';
     lookFollow(event, {what, via, from, to, mark});
+  }
+  let metronomeMark = null;   // the metronome tile's last empty step: {key, at, saves}
+  function metronomeMarkCommand(command) {
+    // The preset's own metronome values changed on the Floor (floor_metronome.py, after the Floor said so): HX Edit does
+    // not know them, so its Save stays grey. One empty undo step, as the look's mark: nothing is written, nothing sent.
+    // It is never taken back by us; its Undo leaves the values on the Floor as they are.
+    const said = (event, more) => send({type: 'toneTrace', reason: 'focus-view', stage: 'metronome-mark', event, key: command.key, ...more});
+    const preset = header.preset;
+    if (editor.isNull() || !preset || preset.setlist + ':' + preset.number !== command.key) { said('skipped'); return; }
+    let at = null, saves = null;
+    try { at = editor.add(0x294).readS32(); } catch (_) { at = null; }
+    try { saves = toneView.savedAt ? toneView.savedAt() : null; } catch (_) { saves = null; }
+    if (!focusMetronomeMark(metronomeMark, command.key, at, saves)) { said('stands', {at}); return; }
+    endDrag('a metronome mark');
+    const undo = targetBinding.markChanged(editor);
+    metronomeMark = Number.isInteger(undo[1]) && undo[1] !== undo[0] ? {key: command.key, at: undo[1], saves} : null;
+    changed = true;
+    said('marked', {undo});
   }
   // The page's Undo / Redo of an alone mark, done without HX Edit's (focusLookSilent). true: done here (or tried).
   function lookSilent(what, at) {
@@ -1609,6 +1633,8 @@ function installFocusView(options, parts) {
           changed = true;
         } else if (command.action === 'markLook' || command.action === 'unmarkLook') {
           lookMarkCommand(command);
+        } else if (command.action === 'markMetronome') {
+          metronomeMarkCommand(command);
         } else if (command.action === 'preset') {
           // Another preset: a drag left open is closed on this preset first, then the launcher asks the Floor
           // for it (a Program Change, as a footswitch; HX Edit follows on its own).
@@ -2085,6 +2111,10 @@ function installFocusView(options, parts) {
                  writes.length < 32) {
         // (look sync, "lookMarksPreset": the look draft's mark, lookMarkCommand)
         writes.push({action: value.action, key: value.key});
+        queued = false; ask();
+      } else if (on && value.action === 'markMetronome' && typeof value.key === 'string' && /^\d{1,2}:\d{1,3}$/.test(value.key) &&
+                 writes.length < 32) {
+        writes.push({action: 'markMetronome', key: value.key});
         queued = false; ask();
       } else if (on && value.action === 'snapColor' && Number.isInteger(value.index) && value.index >= 0 && value.index <= 7 &&
                  Number.isInteger(value.color) && value.color >= 0 && value.color <= 11 && writes.length < 32) {

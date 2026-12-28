@@ -3341,12 +3341,15 @@ addEventListener('keydown', e => {
 }, true);
 // ---- leaving a preset with changes that are not saved ---------------------------------------------------------------
 // "Changed" is HX Edit's own undo position (state.undoAt) against where it stood when this preset was loaded, or
-// when a Save was last asked for here (savedMark). HX Edit keeps that position through a preset load and through a
+// when a save was last confirmed (savedMark, workbenchSavedMark). HX Edit keeps that position through a preset load and through a
 // Save (seen live 2026-11-23: 1 on 032, still 1 on 033; 2 before a Save and after it), so "above 0" says nothing.
 // After HX Edit restarts the position is 0 again: a preset left unsaved on the Floor then counts as unchanged.
 // Only the Workbench's own ways to another preset ask (the top bar's list and arrows, the drawer, the grid): a
 // footswitch on the Floor and HX Edit's own screen load as they always did.
 let savedMark = {key: '', at: null}, leaving = false;
+// (a Save asked for here, {key, was}, until HX Edit has saved: workbenchSavedMark; savedCount: the last of HX Edit's saves seen)
+let saveAsked = null, savedCount = null;
+const SAVE_CONFIRM_MS = 8000;
 // (after a restart of HX Edit: the preset the page last saw unsaved, from the prefs (undefined until they came); checked
 // once, at the first reading with a preset (workbenchCarriedMark); then kept up to date (noteUnsaved))
 let carriedNote, carryChecked = false, noteSent = null, carryFirst = 0;
@@ -3363,7 +3366,8 @@ function noteUnsaved() {
   if (text !== noteSent) { noteSent = text; ask('unsavedNote', note || {}); }
 }
 const presetWord = () => state && state.preset ? state.preset.setlist + ':' + state.preset.number : '';
-const unsaved = () => !!state && workbenchUnsaved(state.undoAt, presetWord(), savedMark);
+// (metronomeUnsaved: the preset's own metronome values, which HX Edit's undo history does not hold; focus_view.js)
+const unsaved = () => !!state && (state.metronomeUnsaved === true || workbenchUnsaved(state.undoAt, presetWord(), savedMark));
 const changedHere = () => unsaved() || !!pendingHere();          // (a pending name is an unsaved change too)
 // (a Save while a preview plays: the preview is ended first, the Save waits until it has (workbenchPreviewOn,
 // workbenchSaveHold); not ended in time: no Save, said so. `then`: what follows the Save ("Save, then load"), only
@@ -3407,7 +3411,18 @@ function holdSave() {
 }
 setInterval(holdSave, 250);
 function saveNow() {
-  if (state && state.preset && typeof state.undoAt === 'number') savedMark = {key: presetWord(), at: state.undoAt};
+  if (state && state.preset && typeof state.changed === 'boolean') {
+    // The dot stays until the save is confirmed (workbenchSavedMark). Not in time: HX Edit has nothing changed to save,
+    // and the dot goes; else that is said, and it stays.
+    const asked = saveAsked = {key: presetWord(), was: state.changed};
+    setTimeout(() => {
+      if (saveAsked !== asked) return;
+      saveAsked = null;
+      if (presetWord() !== asked.key) return;
+      if (state.changed === false) { savedMark = {key: presetWord(), at: state.undoAt}; noteUnsaved(); drawBar(); }
+      else stickyNote('HX Edit has not confirmed the Save. The preset still has unsaved changes. Try Save again.');
+    }, SAVE_CONFIRM_MS);
+  } else if (state && state.preset && typeof state.undoAt === 'number') savedMark = {key: presetWord(), at: state.undoAt};
   ask('save');
   // A pending name: HX Edit's Save first, then the stored copy renamed (asked before anything a "Save, then load" asks
   // next: its timer is set after this one), and only while that preset is still the loaded one.
@@ -6666,6 +6681,11 @@ function receive(message) {
       if (lookSeen) savedMark = workbenchLookMarks(savedMark, after, state.undoAt, looks, lookSeen);
       lookSeen = n;
     }
+    // (HX Edit's saves, also its own Ctrl+S and File > Save Preset; the first reading only records the last one)
+    const count = state.saved ? state.saved.n : 0;
+    const confirmed = workbenchSavedMark(savedMark, after, state.undoAt, state.saved, savedCount === null ? count : savedCount, saveAsked, state.changed);
+    savedMark = confirmed.mark; savedCount = count;
+    if (confirmed.done) saveAsked = null;
     // (a preset left unsaved before HX Edit restarted: its dot back, and the question before it is left)
     // Checked until a reading shows the noted preset with the noted chain, or for CARRY_WAIT ms after the first reading
     // with a preset: the first one can be a passing preset or a chain still being read (review 2026-12-06), and the

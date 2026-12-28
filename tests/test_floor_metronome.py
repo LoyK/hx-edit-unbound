@@ -611,25 +611,79 @@ class WiringTests(unittest.TestCase):
         view._handle('metronome', None)
         self.assertEqual(written, [('P', {'type': 'metronome', 'metronome': None})])
 
-    @unittest.skipUnless(NODE, 'node is not installed')
-    def test_one_standing_mark_not_one_per_change(self):
-        source = text('focus_view.js')
-        start = source.index('function focusMetronomeMark(')
-        piece = source[start:source.index('\n}', start) + 2]
-        mark = "{key: '0:5', at: 3, saves: 7}"
-        self.assertEqual(run_js_source(piece, f"[focusMetronomeMark(null, '0:5', 0, 7), focusMetronomeMark({mark}, '0:5', 3, 7),"
-                                              f" focusMetronomeMark({mark}, '0:5', 2, 7), focusMetronomeMark({mark}, '0:5', 3, 8),"
-                                              f" focusMetronomeMark({mark}, '0:6', 3, 7), focusMetronomeMark({mark}, '0:5', null, 7)]"),
-                         [True, False, True, True, True, True])
 
-    def test_the_mark_is_only_for_the_preset_hx_edit_has_and_writes_nothing(self):
+
+@unittest.skipUnless(NODE, 'node is not installed')
+class SaveTests(unittest.TestCase):
+    """HX Edit saves only a preset whose own changed state is on, and the values' dot stays until it has saved."""
+    # HX Edit as far as it matters here: its changed byte, undo position, saves, and what each of its actions does to them
+    HX = """
+      const said = [], send = m => said.push(m.event);
+      const hx = {flag: false, at: 4, saves: 0, stored: 0};
+      const editor = {isNull: () => false, add: () => ({readS32: () => hx.at})};
+      const toneView = {savedAt: () => hx.saves}, header = {preset: {setlist: 0, number: 5}};
+      const targetBinding = {setChanged: () => (hx.flag = true), isChanged: () => hx.flag};
+      let changed = false;
+      const save = () => { if (hx.flag) { hx.flag = false; hx.saves++; hx.stored++; } };      // (off: dropped without a word)
+      const mark = (key = '0:5') => metronomeMarkCommand({key});
+      const read = () => { const state = {preset: header.preset, undoAt: hx.at, changed: hx.flag}; metronomeMarkFollow(state); return state.metronomeUnsaved; };
+    """
+
+    def run_mark(self, steps):
         source = text('focus_view.js')
-        start = source.index('function metronomeMarkCommand(command) {')
-        body = source[start:source.index('\n  }\n', start)]
-        self.assertIn("preset.setlist + ':' + preset.number !== command.key", body)
-        self.assertIn('targetBinding.markChanged(editor)', body)
-        for other in ('lookMark', 'clearUndo', 'setValue', 'recordFloor'):
+        rule = source[source.index('function focusMetronomeMark('):]
+        code = source[source.index('  let metronomeMark = null;'):source.index("  // The page's Undo / Redo of an alone mark")]
+        return run_js_source(rule[:rule.index('\n}') + 2] + self.HX + code + 'const out = [];' + steps, '[out, hx.stored, hx.at, said]')
+
+    def test_a_metronome_change_alone_is_saved_and_the_dot_goes_only_then(self):
+        found = self.run_mark("out.push(read()); mark(); out.push(read(), read()); save(); out.push(read()); save();")
+        self.assertEqual(found, [[False, True, True, False], 1, 4, ['marked', 'saved']])      # (no undo step: still at 4)
+
+    def test_hx_edits_undo_does_not_lose_the_values(self):
+        # (the knob's step kept "not changed"; its Undo puts that back)
+        found = self.run_mark("hx.at = 5; mark(); read(); hx.at = 4; hx.flag = false; out.push(read(), hx.flag); save(); out.push(read());")
+        self.assertEqual(found, [[True, True, False], 1, 4, ['marked', 'again', 'saved']])
+
+    def test_a_save_and_an_undo_between_two_readings(self):
+        found = self.run_mark("hx.at = 5; mark(); save(); hx.at = 4; out.push(read(), hx.flag);")
+        self.assertEqual(found, [[False, False], 1, 4, ['marked', 'saved']])
+
+    def test_a_change_after_a_save_is_unsaved_again(self):
+        found = self.run_mark("mark(); save(); mark(); out.push(read()); save(); out.push(read());")
+        self.assertEqual(found, [[True, False], 2, 4, ['marked', 'marked', 'saved']])
+
+    def test_another_preset_and_the_same_one_again_have_nothing_unsaved(self):
+        found = self.run_mark("mark(); header.preset = {setlist: 0, number: 6}; hx.flag = false; out.push(read(), hx.flag);"
+                              " mark('0:5'); out.push(read(), hx.flag);"           # (a mark for the preset before)
+                              " mark('0:6'); hx.flag = false; out.push(read(), hx.flag);")      # (loaded again)
+        self.assertEqual(found, [[False] * 6, 0, 4, ['marked', 'other', 'skipped', 'marked', 'saved']])
+
+    def test_what_cannot_be_read_keeps_the_dot(self):
+        found = self.run_mark("mark(); header.preset = null; hx.flag = false; out.push(read()); hx.flag = null;"
+                              " header.preset = {setlist: 0, number: 5}; out.push(read());")
+        self.assertEqual(found[0], [True, True])
+
+    def test_the_mark_adds_no_undo_step(self):
+        source = text('focus_view.js')
+        body = source[source.index('  function metronomeMarkCommand(command) {'):source.index("  // The page's Undo / Redo of an alone mark")]
+        for other in ('lookMark', 'markChanged', 'clearUndo', 'setValue', 'recordFloor'):
             self.assertNotIn(other, body)
+        self.assertLess(source.index('state.changed = targetBinding.isChanged(editor)'), source.index('      metronomeMarkFollow(state);'))
+
+    def test_the_binding_asks_and_sets_hx_edits_own_state(self):
+        source = text('target_binding.js')
+        code = source[source.index('  function isChanged(editor) {'):source.index('  function clearUndo(editor) {')]
+        world = """
+          const calls = []; let ready = true, flag = 0;
+          const fail = m => { throw new Error(m); }, editorReady = () => ready;
+          const editorEntry = (e, slot, rva) => slot.toString(16) + ':' + rva.toString(16);
+          function NativeFunction(entry, result, takes) { return (...a) => { calls.push([entry, a.slice(1)]);
+            if (entry === '60:517880') flag = a[1]; else return 0x7a3c00 | flag; }; }
+        """
+        found = run_js_source(world + code + "const out = [isChanged(1), setChanged(1), isChanged(1)]; ready = false; out.push(isChanged(1));"
+                              " try { setChanged(1); } catch (e) { out.push(e.message); }", '[out, calls]')
+        self.assertEqual(found, [[False, True, True, None, 'no editor'],
+                                 [['5c:511c80', []], ['60:517880', [1]], ['5c:511c80', []], ['5c:511c80', []]]])
 
 
 @unittest.skipUnless(NODE, 'node is not installed')

@@ -219,24 +219,35 @@ that comes after a footswitch has changed the preset cannot land in the new one.
 - The controls belong to the preset they were drawn for and are made again for another: a knob held while the preset
   changes sends nothing.
 
-**Save.** HX Edit does not know these values, so a change the Floor took adds one empty step to HX Edit's undo history
-(`markChanged` in `src/target_binding.js`, as the look's mark does): Save and the changed dot light, and nothing is sent.
-Further changes add no second step while the first still stands. HX Edit's Save tells the Floor to store its own edit
-buffer, which holds the values. `"metronomeMarksPreset": false` in settings.json turns the step off.
+**Save.** HX Edit does not know these values, and it saves only a preset it holds for changed: its Save (Ctrl+S, the File
+menu, and so the page's button) does nothing, without a word, while its own changed state is off. That state is one byte
+of its edit buffer, not its undo position. So a change the Floor took sets it, with HX Edit's own setter (`setChanged` in
+`src/target_binding.js`): no undo step, no value, nothing sent. HX Edit's Save then tells the Floor to store the Floor's
+own edit buffer, which holds the values.
+
+- The page's dot stays lit while the values are unsaved, until HX Edit reports the save or has cleared its changed state
+  after one. That holds for HX Edit's own Save too, and for the page's button with any other change. A Save that is not
+  confirmed within 8 s is said on the page, and the dot stays.
+- An Undo or Redo in HX Edit can take its changed state away while the Floor still has the unsaved values. The next
+  reading (every 250 ms while the Workbench or Focus Mode is shown) sets it again.
+- `"metronomeMarksPreset": false` in settings.json turns all of this off. Then the values are saved only together with
+  another change, and no dot shows them.
 
 **Limits**
 
-- Undo of that step takes nothing back: the values on the Floor stay, though HX Edit may then show the preset as
-  unchanged. The controls say that Undo does not take a change back.
+- Undo does not take a change of these values back. The controls say so.
+- HX Edit's own yellow dot is drawn again only at its next event, so it can light later than its Save works.
 - Exports, copies and backups made with HX Edit do not hold the values. The controls say so.
 - HX Edit sends the whole preset for some chain edits and Undos, without these values; what the Floor keeps then is the
   firmware's part.
 
 **To try on a Floor**
 
-1. Change Beats: the tile, the Floor's metronome and HX Edit's Save (lit) agree. Turn it back and forth: one undo step.
-2. Save, load another preset, come back: the values are there. The same with Ctrl+S.
-3. Change Beats, then Ctrl+Z: the beats stay, and what Save shows.
+1. Change Beats and nothing else: the tile and the Floor's metronome agree, the page's dot is lit, HX Edit's undo position
+   has not moved.
+2. Save with the page's button, load another preset, come back: the values are there, and the dot went out only after the
+   save. The same with HX Edit's Ctrl+S and with its File menu.
+3. Turn a knob, change Beats, then Ctrl+Z: the knob goes back, the beats and the dot stay, and Save still saves.
 4. Change Beats and a look in one preset, in both orders; undo and save each.
 5. Change presets quickly with the controls open, from HX Edit and with footswitches, also while a knob is held:
    no preset gets marked or changed by itself.

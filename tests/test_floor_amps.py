@@ -428,6 +428,32 @@ class FullTests(Base):
         self.assertTrue(all(r.ok for _, r in self.run_all(self.client_)))
         self.assertEqual(self.floor.commits, before)                        # (there already: not sent again)
 
+    def shown(self):
+        """a's library row as the page gets it: (its versions on the Floor, on the Floor at all, its "On the Floor" line)."""
+        import workbench
+        view = workbench.library_view(self.library, amps=floor_amps.amps_view(
+            self.library, FIRMWARE, self.client_.summary().data, self.client_.list().data))
+        row = next(row for row in view['rows'] if row['id'] == self.a)
+        return row['floorModels'], row['onFloor'], row['floorWhere']
+
+    def test_the_library_row_says_which_versions_are_on_the_floor(self):
+        self.assertEqual(self.shown(), ({}, False, 'Not on the Floor yet'))
+        floor_amps.queue_send(self.library, self.a, 5, ['original'])
+        self.run_all(self.client_)
+        self.assertEqual(self.shown(), ({'original': 5}, True, 'Number 5'))
+        self.floor.put_version(5, 'full', self.full(), amp=floor_amps.amp_id(self.a))
+        floor_amps.reconcile(self.library, self.client_.summary().data)
+        self.assertEqual(self.shown()[0], {'original': 5})                  # (in place 5 no block plays it)
+        floor_amps.queue_send(self.library, self.a, 5, ['full'])
+        self.run_all(self.client_)
+        self.assertEqual(self.shown()[0], {'original': 5, 'full': 5})
+
+    def test_the_library_row_keeps_a_v0_10_0_full_at_its_own_number(self):
+        floor_amps.queue_send(self.library, self.a, 5, ['original'])
+        self.run_all(self.client_)
+        self.from_before(9)
+        self.assertEqual(self.shown()[0], {'original': 5, 'full': 9})
+
     def test_one_an_earlier_editor_sent_to_place_5_is_to_send_again_and_comes_off(self):
         floor_amps.queue_send(self.library, self.a, 5, ['original'])
         self.run_all(self.client_)

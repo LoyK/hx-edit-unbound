@@ -200,6 +200,20 @@ def on_floor(entry):
     return found | set(old_copies(entry, number) if number is not None else ())
 
 
+def shown_models(entry, number):
+    """{variant: number} of an amp's versions the Floor holds, for the library's cards and version rows
+    (row.floorModels): those in their places are at the amp's own number; a v0.10.0 copy, and its Full, where their file
+    is. A Full in place 5 is left out: no block plays it there (full_note)."""
+    import nam_library
+    entry = entry if isinstance(entry, dict) else {}
+    models = nam_library.floor_models(entry)
+    record = entry.get('floorAmp') if isinstance(entry.get('floorAmp'), dict) else {}
+    if number is not None:
+        models.update({v: number for v, value in (record.get('versions') or {}).items()
+                       if v in VERSION_ORDER and v != 'full' and (value or {}).get('state') in HELD})
+    return models
+
+
 def old_copies(entry, number):
     """{variant: idx} of a row's copies at file `number` (they play there: a version of the same kind is not sent
     again): its v0.10.0 ones, and its Full."""
